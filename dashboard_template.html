@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voortgang leerlingen</title>
+<style>
+:root{
+  --bg:#f6f7f9;--panel:#ffffff;--ink:#1b1f24;--muted:#66707c;--line:#e3e6ea;--line2:#eef0f3;
+  --accent:#2563eb;--accent-soft:#e8efff;--hl:#fff8e1;
+  --s5:#1f9d55;--s5b:#dcf5e5;--s4:#5fb35f;--s4b:#e9f6e2;--s3:#c58a00;--s3b:#fff2cc;
+  --s2:#d9670b;--s2b:#ffe6d3;--s0:#c62828;--s0b:#fde2e2;--sd:#5a6b8c;--sdb:#e7ecf6;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#101318;--panel:#171b22;--ink:#e6e9ee;--muted:#98a2b0;--line:#2a313b;--line2:#20262f;
+  --accent:#6b9cff;--accent-soft:#1e2a44;--hl:#2a2614;
+  --s5:#4cd28a;--s5b:#173626;--s4:#8fd18f;--s4b:#1f3320;--s3:#f0c04a;--s3b:#3a3117;
+  --s2:#ff9d5c;--s2b:#3d2617;--s0:#ff7070;--s0b:#3d1d1d;--sd:#a9b8d6;--sdb:#232b3b;
+}}
+:root[data-theme="dark"]{
+  --bg:#101318;--panel:#171b22;--ink:#e6e9ee;--muted:#98a2b0;--line:#2a313b;--line2:#20262f;
+  --accent:#6b9cff;--accent-soft:#1e2a44;--hl:#2a2614;
+  --s5:#4cd28a;--s5b:#173626;--s4:#8fd18f;--s4b:#1f3320;--s3:#f0c04a;--s3b:#3a3117;
+  --s2:#ff9d5c;--s2b:#3d2617;--s0:#ff7070;--s0b:#3d1d1d;--sd:#a9b8d6;--sdb:#232b3b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.app{display:grid;grid-template-columns:280px 1fr;height:100vh}
+aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.brand{padding:16px 16px 8px}
+.brand h1{font-size:16px;margin:0}
+.brand small{color:var(--muted)}
+.search{margin:8px 16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+.sortrow{display:flex;gap:6px;padding:0 16px 8px;font-size:12px;color:var(--muted);align-items:center}
+.sortrow button{border:1px solid var(--line);background:none;color:var(--muted);border-radius:6px;padding:2px 8px;cursor:pointer;font:inherit}
+.sortrow button.on{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.list{overflow:auto;flex:1;padding:0 8px 16px}
+.stu{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer}
+.stu:hover{background:var(--line2)}
+.stu.on{background:var(--accent-soft)}
+.stu .n{font-weight:500}
+.stu .m{font-size:12px;color:var(--muted);text-align:right;white-space:nowrap}
+main{overflow:auto;padding:20px 24px 40px;min-width:0}
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:12px}
+.head h2{margin:0;font-size:22px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--line2);color:var(--muted)}
+.chip.done{background:var(--s5b);color:var(--s5)}
+.kpis{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 16px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:120px}
+.kpi b{display:block;font-size:20px}
+.kpi span{font-size:12px;color:var(--muted)}
+.controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--panel);color:var(--muted);padding:6px 12px;cursor:pointer;font:inherit;font-size:13px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:500}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto;font-size:12px;color:var(--muted);align-items:center}
+.tablewrap{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:calc(100vh - 250px)}
+table{border-collapse:separate;border-spacing:0;width:100%}
+th,td{border-bottom:1px solid var(--line2);padding:5px 8px;text-align:center;white-space:nowrap}
+thead th{position:sticky;top:0;background:var(--panel);z-index:2;border-bottom:1px solid var(--line);font-weight:600;font-size:12px;vertical-align:bottom}
+thead th .dsub{display:block;font-weight:400;color:var(--muted);font-size:11px}
+th.ex,td.ex{text-align:left;position:sticky;left:0;background:var(--panel);z-index:1;white-space:normal;min-width:260px;max-width:420px}
+thead th.ex{z-index:3}
+td.cur,th.cur{border-left:2px solid var(--line)}
+tr.grp td{background:var(--line2);font-weight:600;text-align:left;position:sticky;left:0}
+tr.cat td{color:var(--muted);font-size:12px;text-align:left;padding-top:8px;font-weight:600}
+tr.chg td.ex{box-shadow:inset 3px 0 0 var(--accent)}
+.badge{display:inline-block;min-width:28px;padding:2px 6px;border-radius:6px;font-weight:600;font-size:12px;cursor:default}
+.b5{background:var(--s5b);color:var(--s5)}.b4{background:var(--s4b);color:var(--s4)}
+.b3{background:var(--s3b);color:var(--s3)}.b2,.b1{background:var(--s2b);color:var(--s2)}
+.b0,.brev{background:var(--s0b);color:var(--s0)}.bdemo,.bbrief{background:var(--sdb);color:var(--sd)}
+.bok{background:var(--s5b);color:var(--s5)}
+.olddate{display:block;font-size:10px;color:var(--muted);font-weight:400}
+.empty{color:var(--line)}
+.note{color:var(--muted);font-size:12px;margin-top:10px}
+.none{padding:30px;text-align:center;color:var(--muted)}
+.proposal{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:12px 16px;margin:12px 0 4px}
+.proposal h3{margin:0 0 8px;font-size:15px}
+.proposal h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.pgrid{display:grid;grid-template-columns:3fr 2fr;gap:20px}
+.pcat{margin-bottom:8px}
+.pt{font-weight:600}
+.pm{color:var(--muted);font-weight:400;font-size:12px}
+.proposal ul{margin:4px 0 0;padding-left:18px}
+.proposal ul.rep{list-style:none;padding-left:0}
+.proposal ul.rep li{margin:3px 0}
+.gaps{margin-top:8px;padding-top:8px;border-top:1px solid var(--line2);font-size:12px;color:var(--muted)}
+.gaps b{color:var(--ink);font-weight:600}
+@media (max-width:800px){.pgrid{grid-template-columns:1fr}}
+@page{size:A4 landscape;margin:12mm 10mm}
+body.print .proposal{break-inside:avoid;padding:8px 12px}
+body.print .proposal ul{columns:2;column-gap:24px}
+body.print .proposal ul.rep{columns:1}
+body.print{background:#fff;font-size:11px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body.print .app{display:block;height:auto}
+body.print .page{break-after:page;padding:0}
+body.print .page:last-child{break-after:auto}
+body.print .tablewrap{max-height:none;overflow:visible;border-radius:0}
+body.print thead th,body.print th.ex,body.print td.ex,body.print tr.grp td{position:static}
+body.print thead{display:table-header-group}
+body.print tr{break-inside:avoid}
+body.print .kpis{margin:8px 0 10px}
+body.print .kpi{padding:6px 10px}
+body.print .kpi b{font-size:15px}
+body.print .head h2{font-size:18px}
+body.print th,body.print td{padding:3px 6px}
+body.print th.ex,body.print td.ex{min-width:0;max-width:none;width:45%}
+@media (max-width:800px){
+  .app{grid-template-columns:1fr;height:auto}
+  aside{max-height:45vh;border-right:0;border-bottom:1px solid var(--line)}
+  main{padding:16px}
+  .tablewrap{max-height:none}
+  th.ex,td.ex{min-width:170px}
+  .legend{margin-left:0}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><h1>Voortgang leerlingen</h1><small id="gen"></small></div>
+    <input class="search" id="q" placeholder="Zoek leerling…" autocomplete="off">
+    <div class="sortrow">Sorteer:
+      <button data-sort="recent" class="on">recentste wijziging</button>
+      <button data-sort="name">naam</button>
+    </div>
+    <div class="list" id="list"></div>
+  </aside>
+  <main id="main"></main>
+</div>
+<script>
+const DATA = /*__DATA__*/null;
+const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const DOW = ["zo","ma","di","wo","do","vr","za"];
+const fmtD = d => { const x = new Date(d+"T12:00:00"); return `${DOW[x.getDay()]} ${String(x.getDate()).padStart(2,"0")}/${String(x.getMonth()+1).padStart(2,"0")}/${String(x.getFullYear()).slice(2)}`; };
+const fmtShort = d => d ? `${d.slice(8,10)}/${d.slice(5,7)}/${d.slice(2,4)}` : "";
+
+const clusterById = Object.fromEntries(DATA.clusters.map(c => [c.id, c]));
+const compInfo = {};
+DATA.clusters.forEach(cl => cl.cats.forEach(cat => cat.comps.forEach(c => compInfo[c.id] = {...c, cluster: cl.id})));
+
+let state = { sort: store.get("sort") || "recent", q: "", sel: null, mode: store.get("mode") || "scored" };
+
+function badge(s, title){
+  let cls, txt;
+  if (typeof s === "number"){ cls = "b"+s; txt = s; }
+  else if (s === "assigned"){ cls = "bok"; txt = "✓"; }
+  else if (s === "revoked"){ cls = "brev"; txt = "✗"; }
+  else if (s === "demo"){ cls = "bdemo"; txt = "demo"; }
+  else if (s === "briefing"){ cls = "bbrief"; txt = "brief"; }
+  else { cls = "bdemo"; txt = s; }
+  return `<span class="badge ${cls}" title="${esc(title)}">${esc(txt)}</span>`;
+}
+
+function renderList(){
+  const q = state.q.toLowerCase();
+  let arr = DATA.students.filter(s => s.name.toLowerCase().includes(q));
+  arr.sort(state.sort === "name" ? (a,b)=>a.name.localeCompare(b.name)
+    : (a,b)=>(b.lastChange||"").localeCompare(a.lastChange||"") || a.name.localeCompare(b.name));
+  document.getElementById("list").innerHTML = arr.map(s => `
+    <div class="stu ${s.id===state.sel?"on":""}" data-id="${s.id}">
+      <div class="n">${esc(s.name)}</div>
+      <div class="m">${s.lastChange?fmtShort(s.lastChange):"—"}<br>${s.scores.length} scores</div>
+    </div>`).join("") || `<div class="none">Geen resultaten</div>`;
+  document.querySelectorAll(".sortrow button").forEach(b => b.classList.toggle("on", b.dataset.sort===state.sort));
+}
+
+function renderMain(){
+  const s = DATA.students.find(x => x.id === state.sel);
+  const main = document.getElementById("main");
+  if (!s){ main.innerHTML = `<div class="none">Kies een leerling links.</div>`; return; }
+  main.innerHTML = studentHTML(s, state.mode, true);
+  document.querySelectorAll("#mode button").forEach(b => b.onclick = () => { state.mode = b.dataset.m; store.set("mode", state.mode); renderMain(); });
+}
+
+function studentHTML(s, mode, interactive){
+  state = {...state, mode};
+
+  const scoreBy = Object.fromEntries(s.scores.map(x => [x.c, x]));
+  const days = [...new Set(s.scores.map(x => x.d).filter(Boolean))].sort().slice(-DATA.nDays);
+  const daySet = new Set(days);
+
+  // Modules: ingeschreven + modules waarin een score staat
+  const enrolled = s.trainings.map(t => t.cluster);
+  const scoredClusters = [...new Set(s.scores.map(x => compInfo[x.c].cluster))];
+  const clusterIds = [...new Set([...enrolled, ...scoredClusters])]
+    .sort((a,b) => DATA.clusters.findIndex(c=>c.id===a) - DATA.clusters.findIndex(c=>c.id===b));
+
+  const nums = s.scores.filter(x => typeof x.s === "number");
+  const n5 = nums.filter(x => x.s === 5).length;
+  const changedRecent = s.scores.filter(x => daySet.has(x.d)).length;
+  const flightDays = Object.keys(s.flights).sort();
+  const lastFlight = flightDays[flightDays.length-1];
+
+  let rows = "";
+  let shown = 0;
+  for (const cid of clusterIds){
+    const cl = clusterById[cid];
+    let block = "";
+    let tot = 0, done = 0;
+    for (const cat of cl.cats){
+      let catRows = "";
+      for (const c of cat.comps){
+        const sc = scoreBy[c.id];
+        tot++; if (sc && (sc.s === 5 || sc.s === "assigned")) done++;
+        const recent = sc && daySet.has(sc.d);
+        if (state.mode === "changed" && !recent) continue;
+        if (state.mode === "scored" && !sc) continue;
+        const tip = sc ? `${sc.d}${sc.i?" · "+sc.i:""}${sc.r?" · "+sc.r:""}` : "";
+        const cells = days.map(d => `<td>${sc && sc.d===d ? badge(sc.s, tip) : `<span class="empty">·</span>`}</td>`).join("");
+        const cur = sc ? badge(sc.s, tip) + (daySet.has(sc.d) ? "" : `<span class="olddate">${fmtShort(sc.d)}</span>`) : `<span class="empty">—</span>`;
+        catRows += `<tr class="${recent?"chg":""}"><td class="ex" title="${esc(c.name)}">${esc(c.name)}</td>${cells}<td class="cur">${cur}</td></tr>`;
+        shown++;
+      }
+      if (catRows){
+        if (cl.cats.length > 1) block += `<tr class="cat"><td class="ex">${esc(cat.name)}</td><td colspan="${days.length+1}"></td></tr>`;
+        block += catRows;
+      }
+    }
+    const tr = s.trainings.find(t => t.cluster === cid);
+    if (block) rows += `<tr class="grp"><td class="ex">${esc(cl.name)}</td><td colspan="${days.length+1}" style="text-align:left;font-weight:400;color:var(--muted);font-size:12px">${done}/${tot} afgerond${tr?" · "+(tr.status==="completed"?"voltooid":"gestart "+fmtShort(tr.started)):" · geen inschrijving"}</td></tr>` + block;
+  }
+
+  const head = days.map(d => {
+    const f = s.flights[d];
+    return `<th>${fmtD(d)}<span class="dsub">${f?`${f.n} vlucht${f.n>1?"en":""} · ${f.min} min`:"geen vlucht"}</span></th>`;
+  }).join("");
+
+  return `
+    <div class="head">
+      <div>
+        <h2>${esc(s.name)}</h2>
+        <div class="chips">${s.trainings.map(t => `<span class="chip ${t.status==="completed"?"done":""}">${esc(clusterById[t.cluster]?.name||t.cluster)}</span>`).join("")}</div>
+      </div>
+    </div>
+    ${proposalHTML(s)}
+    <div class="kpis">
+      <div class="kpi"><b>${s.lastChange?fmtShort(s.lastChange):"—"}</b><span>laatste scorewijziging</span></div>
+      <div class="kpi"><b>${changedRecent}</b><span>wijzigingen op ${days.length === 1 ? "laatste scoredag" : `laatste ${days.length} scoredagen`}</span></div>
+      <div class="kpi"><b>${n5}</b><span>oefeningen op 5</span></div>
+      <div class="kpi"><b>${nums.length - n5}</b><span>oefeningen onder 5</span></div>
+      <div class="kpi"><b>${lastFlight?fmtShort(lastFlight):"—"}</b><span>laatste vlucht · ${flightDays.length} vliegdagen</span></div>
+    </div>
+    <div class="controls">
+      ${interactive ? "" : `<span class="chip">Filter: oefeningen met score · laatste ${DATA.nDays} scoredagen</span>`}
+      <div class="seg" id="mode" ${interactive ? "" : 'style="display:none"'}>
+        <button data-m="changed" class="${state.mode==="changed"?"on":""}">Gewijzigd (laatste ${DATA.nDays})</button>
+        <button data-m="scored" class="${state.mode==="scored"?"on":""}">Met score</button>
+        <button data-m="all" class="${state.mode==="all"?"on":""}">Alle oefeningen</button>
+      </div>
+      <div class="legend">${badge(5,"")} ${badge(4,"")} ${badge(3,"")} ${badge(2,"")} ${badge(0,"")} ${badge("demo","")} ${badge("briefing","")} ${badge("assigned","")} afgetekend ${badge("revoked","")} ingetrokken</div>
+    </div>
+    ${shown ? `<div class="tablewrap"><table>
+      <thead><tr><th class="ex">Oefening</th>${head}<th class="cur">Huidig</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>` : `<div class="none">Geen oefeningen voor deze filter.</div>`}
+    <p class="note">Kolommen = de laatste ${DATA.nDays} dagen waarop een score van deze leerling wijzigde. De API geeft enkel de <b>meest recente</b> score per oefening; een cel toont dus de score die op die dag gezet werd en nog steeds geldt.${interactive ? " Hover over een score voor instructeur en opmerking." : ""} Data: ${esc(DATA.club)}, gegenereerd ${esc(DATA.generated)}.</p>`;
+}
+
+function proposalHTML(s){
+  const p = s.proposal || {explain:[], repeat:[], gaps:[]};
+  const MAXR = 8, MAXG = 4;
+  const explain = p.explain.length ? p.explain.map(e => `
+      <div class="pcat"><div class="pt">${esc(e.cat)} <span class="pm">· ${esc(e.cluster)}${e.items.length < e.total ? ` · ${e.items.length}/${e.total} open` : ""}</span></div>
+      <ul>${e.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul></div>`).join("")
+    : `<div class="pm">Geen open oefeningen in de lopende modules.</div>`;
+  const repeat = p.repeat.length ? `<ul class="rep">${p.repeat.slice(0, MAXR).map(r =>
+      `<li>${badge(r.s, r.d)} ${esc(r.name)} <span class="pm">· ${esc(r.cat)}</span></li>`).join("")}${p.repeat.length > MAXR ? `<li class="pm">+${p.repeat.length - MAXR} meer</li>` : ""}</ul>`
+    : `<div class="pm">Niets lopend.</div>`;
+  const gaps = p.gaps.length ? `<div class="gaps"><b>Nog niet afgetekend, eerder in het curriculum:</b> ${p.gaps.slice(0, MAXG).map(g => `${esc(g.cat)} (${g.n})`).join(", ")}${p.gaps.length > MAXG ? `, +${p.gaps.length - MAXG} meer` : ""}</div>` : "";
+  return `<div class="proposal">
+    <h3>Voorstel volgende les</h3>
+    <div class="pgrid">
+      <div><h4>Uitleggen: volgende oefeningen</h4>${explain}</div>
+      <div><h4>Herhalen / verder oefenen</h4>${repeat}</div>
+    </div>${gaps}</div>`;
+}
+
+function renderPrint(){
+  document.documentElement.setAttribute("data-theme", "light");
+  document.body.classList.add("print");
+  const sorted = [...DATA.students].sort((a,b) => a.name.localeCompare(b.name));
+  document.querySelector(".app").innerHTML = sorted.map(s => `<section class="page">${studentHTML(s, "scored", false)}</section>`).join("");
+}
+
+function select(id){
+  state.sel = id; store.set("sel", String(id));
+  history.replaceState(null, "", "#" + id);
+  renderList(); renderMain();
+}
+
+if (location.hash === "#print") { renderPrint(); } else {
+document.getElementById("gen").textContent = `${DATA.club} · ${DATA.students.length} leerlingen · ${DATA.generated}`;
+document.getElementById("list").addEventListener("click", e => { const el = e.target.closest(".stu"); if (el) select(+el.dataset.id); });
+document.getElementById("q").addEventListener("input", e => { state.q = e.target.value; renderList(); });
+document.querySelectorAll(".sortrow button").forEach(b => b.onclick = () => { state.sort = b.dataset.sort; store.set("sort", state.sort); renderList(); });
+
+const initial = +location.hash.slice(1) || +store.get("sel");
+const first = DATA.students.find(s => s.id === initial) ||
+  [...DATA.students].sort((a,b)=>(b.lastChange||"").localeCompare(a.lastChange||""))[0];
+select(first ? first.id : null);
+}
+</script>
+</body>
+</html>

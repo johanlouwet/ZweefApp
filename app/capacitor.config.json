@@ -1,0 +1,8 @@
+{
+  "appId": "be.zweef.voortgang",
+  "appName": "Zweef Voortgang",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -1,0 +1,10 @@
+.env
+dashboard_leerlingen.html
+voortgang_leerlingen_*.pdf
+__pycache__/
+app/node_modules/
+app/android/local.properties
+app/android/.gradle/
+app/android/app/build/
+app/android/build/
+*.apk
