@@ -31,7 +31,7 @@ tr.pend td.edit .badge{outline:2px solid var(--accent);outline-offset:1px}
 .stu .pdot{display:inline-block;width:8px;height:8px;border-radius:4px;background:var(--accent);margin-left:6px;vertical-align:middle}
 .status{padding:8px 16px;font-size:13px;background:var(--accent-soft);color:var(--accent)}
 .status.err{background:var(--s0b);color:var(--s0)}
-main{padding:12px 16px 32px}
+main{padding:12px 16px 32px;max-width:960px;margin:0 auto}
 .muted{color:var(--muted)}
 .small{font-size:12px}
 

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#2563eb"/>
+  <!-- zweefvliegtuig: lange slanke vleugel, romp en staart -->
+  <g fill="#ffffff">
+    <path d="M56 262 L456 238 L458 250 L60 276 Z"/>
+    <path d="M232 236 C246 222 262 222 270 236 L282 300 L262 304 Z"/>
+    <path d="M248 300 L268 298 L272 396 L252 398 Z"/>
+    <path d="M206 392 L318 386 L320 398 L208 404 Z"/>
+  </g>
+</svg>
