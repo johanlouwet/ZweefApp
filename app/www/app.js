@@ -134,10 +134,10 @@ async function loadAll(progress) {
     s.proposal = propose(s, clusters, new Set(s.methods));
   });
 
-  // instructeurs = iedereen die ooit een score gaf (langste naamvariant per id)
+  // instructeurs = iedereen die ooit een opleidingsscore gaf (LVZC/ledenadministratie telt niet; langste naamvariant per id)
   const instr = {};
   results.flat().forEach(r => {
-    if (r.instructor_id && (r.instructor_name || "").length > (instr[r.instructor_id] || "").length) instr[r.instructor_id] = r.instructor_name;
+    if (r.instructor_id && r.competency_id in compCluster && (r.instructor_name || "").length > (instr[r.instructor_id] || "").length) instr[r.instructor_id] = r.instructor_name;
   });
   const instructors = Object.entries(instr).map(([id, name]) => ({ id: +id, name })).sort((a, b) => a.name.localeCompare(b.name));
 
