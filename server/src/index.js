@@ -33,7 +33,7 @@ class HttpError extends Error { constructor(status, msg) { super(msg); this.stat
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
 const isApp = req => (req.headers.get("user-agent") || "").includes(APP_UA);
-const normEmail = e => String(e || "").trim().toLowerCase();
+const normEmail = e => String(e || "").trim().replace(/^["'<\s]+|["'>\s]+$/g, "").toLowerCase();
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const randomToken = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
 const randomCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
@@ -104,9 +104,16 @@ async function auth(req, env, url) {
     if (!person && env.ADMIN_EMAIL && normEmail(env.ADMIN_EMAIL) === email && adminUids(env)[0]) {
       person = { uid: adminUids(env)[0], role: "beheerder", name: "Beheerder" };
     }
+    if (!person && env.ADMIN_EMAIL) {
+      // diagnose zonder adressen te tonen
+      const a = normEmail(env.ADMIN_EMAIL), [al, ad] = a.split("@"), [el, ed] = email.split("@");
+      console.log(`beheerder-check: ADMIN_UIDS ${adminUids(env)[0] ? "ok" : "ONGELDIG (" + JSON.stringify(String(env.ADMIN_UIDS).length) + " tekens)"}` +
+        ` | domein ${ad === ed ? "gelijk" : "VERSCHILLEND"} | naamdeel ${al === el ? "gelijk" : `VERSCHILLEND (lengte ${al?.length} vs ${el?.length})`}`);
+    }
+    console.log(`inlogaanvraag: ${person ? `gekend (uid ${person.uid}, ${person.role})` : "onbekend adres"}${env.ADMIN_EMAIL ? "" : " | ADMIN_EMAIL niet ingesteld"}`);
     if (!person) return generic;
     if (isApp(req) && person.role === "leerling" && !adminUids(env).includes(person.uid)) return generic;
-    if (await env.KV.get("rl:" + email)) return generic;
+    if (await env.KV.get("rl:" + email)) { console.log("inlogaanvraag: te snel na vorige mail, overgeslagen"); return generic; }
     await env.KV.put("rl:" + email, "1", { expirationTtl: RESEND_WAIT });
 
     const token = randomToken(), code = randomCode(), tokenHash = await sha(token);
@@ -122,7 +129,7 @@ async function auth(req, env, url) {
     return new Response(page("Inloggen", `
       <p>Klik op de knop om in te loggen bij Zweef Voortgang.</p>
       <form method="post" action="/auth/verify"><input type="hidden" name="t" value="${esc(t)}">
-      <button type="submit">Inloggen</button></form>`), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+      <button type="submit">Inloggen</button></form>`), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "same-origin" } });
   }
 
   if (p === "/auth/verify" && req.method === "POST") {
@@ -205,7 +212,9 @@ ${viaApp}
       htmlContent: html, textContent: text,
     }),
   });
-  if (!r.ok) console.error("Brevo-fout", r.status, await r.text());
+  const answer = (await r.text()).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "<adres>");
+  if (!r.ok) console.error("Brevo-fout", r.status, answer);
+  else console.log("Brevo nam de mail aan", r.status, answer);
 }
 
 // ---------- gegevens (proxy naar gliding.app, gefilterd per rol) ----------
