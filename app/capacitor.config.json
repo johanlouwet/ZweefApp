@@ -4,7 +4,7 @@
   "webDir": "www",
   "appendUserAgent": "ZweefVoortgangApp",
   "server": {
-    "url": "https://VUL-IN.workers.dev",
+    "url": "https://zweef-voortgang.bzc-lms.workers.dev",
     "cleartext": false
   },
   "android": {

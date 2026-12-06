@@ -28,14 +28,11 @@ npx wrangler secret put GLIDING_API_KEY            # API-sleutel van gliding.app
 npx wrangler secret put BREVO_API_KEY              # Brevo: SMTP & API > API keys
 npx wrangler secret put SENDER_EMAIL               # het geverifieerde afzenderadres
 npx wrangler secret put ADMIN_UIDS                 # jouw gliding.app-id (bv. 361)
+npx wrangler secret put ADMIN_EMAIL                # jouw e-mailadres (eerste aanmelding)
 npx wrangler deploy
 ```
 
-Daarna: zet je eigen adres als eerste persoon in de opslag (zodat je kunt inloggen), log in en importeer de rest via **Account → Beheer → Importeren**:
-
-```powershell
-npx wrangler kv key put "person:jouw@adres" '{"uid":361,"role":"instructeur","name":"Jouw Naam"}' --binding KV --remote --metadata '{"uid":361,"role":"instructeur","name":"Jouw Naam"}'
-```
+Daarna log je in met het beheerdersadres en importeer je de rest via **Account → Beheer → Importeren**.
 
 ## Lokaal testen
 

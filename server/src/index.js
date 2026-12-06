@@ -99,7 +99,11 @@ async function auth(req, env, url) {
     const email = normEmail((await readJson(req)).email);
     const generic = json({ ok: true });   // altijd hetzelfde antwoord: verraadt niet welke adressen bekend zijn
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return generic;
-    const person = await env.KV.get("person:" + email, "json");
+    let person = await env.KV.get("person:" + email, "json");
+    // eerste aanmelding: het beheerdersadres (geheim ADMIN_EMAIL) werkt ook zonder koppeling in de opslag
+    if (!person && env.ADMIN_EMAIL && normEmail(env.ADMIN_EMAIL) === email && adminUids(env)[0]) {
+      person = { uid: adminUids(env)[0], role: "beheerder", name: "Beheerder" };
+    }
     if (!person) return generic;
     if (isApp(req) && person.role === "leerling" && !adminUids(env).includes(person.uid)) return generic;
     if (await env.KV.get("rl:" + email)) return generic;
