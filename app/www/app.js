@@ -499,7 +499,7 @@ function parseCsv(text) {
   const iu = col(["user_id", "uid", "id"]), iname = col(["naam_gliding", "naam", "name"]), irole = col(["rol", "role"]), imail = col(["email", "e-mail", "mail"]);
   if (iu < 0 || imail < 0) throw new Error("CSV moet de kolommen user_id en email hebben");
   return lines.slice(1).map(l => l.split(sep).map(x => x.trim()))
-    .map(c => ({ uid: +c[iu], name: iname >= 0 ? c[iname] : "", role: irole >= 0 ? (c[irole].toLowerCase() === "lid" ? "leerling" : c[irole].toLowerCase()) : "leerling", email: c[imail] }))
+    .map(c => ({ uid: +c[iu], name: iname >= 0 ? c[iname] : "", role: irole >= 0 ? c[irole].toLowerCase() : "leerling", email: c[imail] }))
     .filter(r => r.uid && r.email && ["leerling", "instructeur", "beheerder"].includes(r.role));
 }
 
