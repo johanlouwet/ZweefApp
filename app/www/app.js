@@ -319,6 +319,10 @@ function viewList() {
   document.querySelectorAll(".stu").forEach(el => el.onclick = () => location.hash = "#/leerling/" + el.dataset.id);
 }
 
+// voorbeeldweergave: een instructeur bekijkt een leerlingpagina zoals de leerling ze ziet
+let preview = false;
+const staffView = () => isStaff() && !preview;
+
 function proposalHTML(s) {
   const p = s.proposal, MAXR = 8, MAXG = 4;
   const explain = p.explain.length ? p.explain.map(e => `
@@ -330,16 +334,16 @@ function proposalHTML(s) {
     `<li>${badge(r.s)} ${esc(r.name)} <span class="pm">· ${esc(r.cat)}</span></li>`).join("")}${p.repeat.length > MAXR ? `<li class="pm">+${p.repeat.length - MAXR} meer</li>` : ""}</ul>`
     : `<div class="pm">Niets lopend.</div>`;
   const gaps = p.gaps.length ? `<div class="gaps"><b>Nog niet afgetekend, eerder in het curriculum:</b> ${p.gaps.slice(0, MAXG).map(g => `${esc(g.cat)} (${g.n})`).join(", ")}${p.gaps.length > MAXG ? `, +${p.gaps.length - MAXG} meer` : ""}</div>` : "";
-  return `<div class="card proposal"><h3>${isStaff() ? "Voorstel volgende les" : "Jouw volgende lessen"}</h3>
-    <h4>${isStaff() ? "Uitleggen: volgende oefeningen" : "Volgende oefeningen"}</h4>${explain}
+  return `<div class="card proposal"><h3>${staffView() ? "Voorstel volgende les" : "Jouw volgende lessen"}</h3>
+    <h4>${staffView() ? "Uitleggen: volgende oefeningen" : "Volgende oefeningen"}</h4>${explain}
     <h4>Herhalen / verder oefenen</h4>${repeat}${gaps}</div>`;
 }
 
 function viewStudent(id) {
   const s = DATA.students.find(x => x.id === id);
   if (!s || (!isStaff() && id !== ME.uid)) { location.hash = "#/"; return; }
-  $("#title").textContent = isStaff() ? s.name : "Mijn voortgang";
-  const edit = isStaff();
+  $("#title").textContent = staffView() ? s.name : "Mijn voortgang";
+  const edit = staffView();
   const scoreBy = Object.fromEntries(s.scores.map(x => [x.c, x]));
   const days = [...new Set(s.scores.map(x => x.d).filter(Boolean))].sort().slice(-N_DAYS);
   const daySet = new Set(days);
@@ -361,7 +365,7 @@ function viewStudent(id) {
       let catRows = "";
       for (const c of cat.comps) {
         const sc = scoreBy[c.id];
-        const pd = pendingFor(s.id, c.id);
+        const pd = edit ? pendingFor(s.id, c.id) : null;
         tot++; if (isDone(sc)) done++;
         const recent = sc && daySet.has(sc.d);
         if (!pd && ui.mode === "changed" && !recent) continue;
@@ -383,7 +387,10 @@ function viewStudent(id) {
   }
   const head = days.map(d => { const f = s.flights[d]; return `<th>${fmtDay(d)}<span class="dsub">${f ? `${f.n}× · ${f.min}′` : "geen vl."}</span></th>`; }).join("");
 
-  $("#view").innerHTML = `
+  const pv = !isStaff() ? "" : preview
+    ? `<div class="card previewbar">Zo ziet <b>${esc(s.name)}</b> deze pagina. <a href="#/leerling/${s.id}">Terug naar instructeursweergave</a></div>`
+    : `<p class="small"><a href="#/leerling/${s.id}/als-leerling">Bekijk als leerling</a></p>`;
+  $("#view").innerHTML = `${pv}
     <div class="chips">${s.trainings.map(t => `<span class="chip ${t.status === "completed" ? "done" : ""}">${esc(clusterById[t.cluster]?.name || t.cluster)}</span>`).join("")}</div>
     ${proposalHTML(s)}
     <div class="kpis">
@@ -581,7 +588,8 @@ function route(keepScroll) {
   if (h === "#/account") return viewAccount();
   if (h === "#/beheer") return viewAdmin();
   if (!DATA) return;
-  const m = h.match(/^#\/leerling\/(\d+)/);
+  const m = h.match(/^#\/leerling\/(\d+)(\/als-leerling)?/);
+  preview = !!(m && m[2]);
   if (m) return viewStudent(+m[1]);
   viewList();
 }
