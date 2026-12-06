@@ -8,3 +8,8 @@ app/android/.gradle/
 app/android/app/build/
 app/android/build/
 *.apk
+
+# Cloudflare Worker
+server/.dev.vars
+server/.wrangler/
+server/node_modules/

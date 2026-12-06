@@ -2,6 +2,11 @@
   "appId": "be.zweef.voortgang",
   "appName": "Zweef Voortgang",
   "webDir": "www",
+  "appendUserAgent": "ZweefVoortgangApp",
+  "server": {
+    "url": "https://VUL-IN.workers.dev",
+    "cleartext": false
+  },
   "android": {
     "allowMixedContent": false
   }

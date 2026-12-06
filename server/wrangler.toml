@@ -1,0 +1,23 @@
+name = "zweef-voortgang"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+# De web-app (www) wordt door dezelfde Worker geserveerd: zelfde adres, dus de sessie-cookie werkt.
+[assets]
+directory = "../app/www"
+binding = "ASSETS"
+
+[vars]
+CLUB = "bzc"
+
+# Opslag voor e-mailkoppelingen, inlogcodes en sessies.
+# Aanmaken met:  npx wrangler kv namespace create KV   en het id hieronder invullen.
+[[kv_namespaces]]
+binding = "KV"
+id = "VUL_IN_NA_AANMAKEN"
+
+# Geheimen (NIET in dit bestand, instellen met `npx wrangler secret put NAAM`):
+#   GLIDING_API_KEY  API-sleutel van gliding.app
+#   BREVO_API_KEY    API-sleutel van Brevo (mails versturen)
+#   SENDER_EMAIL     afzenderadres, geverifieerd in Brevo
+#   ADMIN_UIDS       gliding.app-gebruikers-id('s) van de beheerder(s), komma-gescheiden

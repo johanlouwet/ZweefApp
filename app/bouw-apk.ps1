@@ -23,6 +23,11 @@ robocopy (Join-Path $src "www") (Join-Path $build "www") /MIR /A-:R /NFL /NDL /N
 foreach ($f in "package.json", "package-lock.json", "capacitor.config.json") {
     if (Test-Path (Join-Path $src $f)) { Copy-Item (Join-Path $src $f) $build -Force }
 }
+# De app is een doorgeefluik naar de server: weiger te bouwen zonder echt serveradres
+if ((Get-Content (Join-Path $build "capacitor.config.json") -Raw) -match "VUL-IN") {
+    Write-Host "Vul eerst het serveradres in bij server.url in app\capacitor.config.json" -ForegroundColor Red
+    exit 1
+}
 Get-ChildItem $build -Recurse -Force -Exclude node_modules -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -notmatch '\\node_modules\\' -and ($_.Attributes -band [IO.FileAttributes]::ReadOnly) } |
     ForEach-Object { $_.Attributes = $_.Attributes -band (-bnot [IO.FileAttributes]::ReadOnly) }

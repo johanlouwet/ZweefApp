@@ -100,5 +100,11 @@ label{display:block;font-weight:500;margin:12px 0 4px}
 input.f{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit}
 .btn{display:block;width:100%;margin-top:16px;padding:12px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-weight:600;cursor:pointer}
 .btn.sec{background:var(--line2);color:var(--ink)}
+.arow{display:grid;grid-template-columns:minmax(140px,1.2fr) 2fr 130px auto;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line2)}
+.arow .f{padding:7px 9px;font-size:14px}
+.arow .an{display:flex;flex-direction:column;min-width:0}
+.arow .abtn{display:flex;gap:4px;flex-wrap:wrap}
+textarea.f{font:13px/1.4 ui-monospace,Consolas,monospace;resize:vertical}
+@media (max-width:700px){.arow{grid-template-columns:1fr 120px}.arow .an,.arow input{grid-column:1/-1}}
 .spin{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp 0.8s linear infinite;margin:40px auto 12px}
 @keyframes sp{to{transform:rotate(360deg)}}

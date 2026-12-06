@@ -1,6 +1,7 @@
 "use strict";
 /* Zweef Voortgang: leerlingenvoortgang uit de gliding.app API.
-   Haalt alles live op met de API-sleutel uit de instellingen en bewaart de laatste stand lokaal. */
+   Praat met de eigen server (/api, /auth, /admin); die bewaart de API-sleutel en bepaalt per rol wat je ziet.
+   Rollen: leerling (enkel eigen pagina, enkel via de website), instructeur, beheerder. */
 
 const N_DAYS = 5;
 const EXCLUDE_CLUSTERS = new Set(["LVZC"]);           // administratie, geen oefeningen
@@ -18,10 +19,13 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { } },
   del(k) { try { localStorage.removeItem(k); } catch (e) { } },
 };
-const settings = () => ({
-  key: store.get("apiKey", ""), club: store.get("club", "bzc"),
-  instrId: +store.get("instructorId", "0") || null, instr: store.get("instructorName", ""),
-});
+// oude versies bewaarden de API-sleutel lokaal: opruimen
+["apiKey", "club", "instructorId", "instructorName"].forEach(k => store.del(k));
+
+let ME = null;   // { uid, role, name, app } van de ingelogde persoon
+const isStaff = () => !!ME && ME.role !== "leerling";
+const isAdmin = () => !!ME && ME.role === "beheerder";
+class NeedLogin extends Error { }
 
 // ---------- helpers ----------
 const $ = sel => document.querySelector(sel);
@@ -50,19 +54,18 @@ function setStatus(msg, err = false) {
 }
 
 // ---------- API ----------
-async function api(path, body) {
-  const { key, club } = settings();
-  const opts = { headers: { "X-API-KEY": key, "Accept": "application/json" } };
-  if (body) { opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
-  const r = await fetch(`https://admin.gliding.app/club/${encodeURIComponent(club)}/api/${path}`, opts);
-  if (r.status === 401 || r.status === 403) throw new Error("API-sleutel geweigerd (controleer de instellingen)");
-  if (!r.ok) {
-    let detail = "";
-    try { const j = await r.json(); detail = j.detail || j.message || JSON.stringify(j); } catch (e) { }
-    throw new Error(`API-fout ${r.status} bij ${path.split("?")[0]}${detail ? ": " + detail : ""}`);
-  }
-  return r.json().catch(() => ({}));
+// Aanvraag naar onze eigen server; de sessie-cookie gaat automatisch mee.
+async function server(url, body) {
+  const opts = { credentials: "same-origin", headers: { "Accept": "application/json" } };
+  if (body !== undefined) { opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const r = await fetch(url, opts);
+  if (r.status === 401) throw new NeedLogin("Niet ingelogd");
+  let data = {};
+  try { data = await r.json(); } catch (e) { }
+  if (!r.ok) throw new Error(data.error || `Fout ${r.status}`);
+  return data;
 }
+const api = (path, body) => server("/api/" + path, body);
 
 async function pool(items, n, fn) {
   const out = new Array(items.length); let i = 0;
@@ -138,7 +141,7 @@ async function loadAll(progress) {
   });
   const instructors = Object.entries(instr).map(([id, name]) => ({ id: +id, name })).sort((a, b) => a.name.localeCompare(b.name));
 
-  return { fetched: new Date().toISOString(), club: settings().club.toUpperCase(), clusters, instructors,
+  return { fetched: new Date().toISOString(), owner: ME.uid, clusters, instructors,
            students: [...students.values()].sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
@@ -232,29 +235,27 @@ function updateSaveBtn() {
 async function saveAll() {
   const items = Object.values(pending);
   if (!items.length) return;
+  if (!isStaff()) return;
   const names = [...new Set(items.map(p => DATA.students.find(s => s.id === p.uid)?.name))].join(", ");
-  const { instr, instrId } = settings();
-  const who = instrId ? `Instructeur: ${instr}` : "ZONDER instructeur: de scores moeten dan nog gevalideerd worden in gliding.app.\n(Kies een instructeur bij ⚙ Instellingen.)";
-  if (!confirm(`${items.length} score${items.length > 1 ? "s" : ""} opslaan in gliding.app?\n\n${names}\n\n${who}`)) return;
+  if (!confirm(`${items.length} score${items.length > 1 ? "s" : ""} opslaan in gliding.app?\n\n${names}\n\nInstructeur: ${ME.name}`)) return;
   const btn = $("#save"); btn.disabled = true;
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   let ok = 0; const errors = [];
   for (const p of items) {
     setStatus(`Opslaan… ${ok + errors.length + 1}/${items.length}`);
     try {
-      // instructor_id staat niet in de API-documentatie maar wordt wel aanvaard (getest 05/12/2026)
-      const body = { user_id: p.uid, id: p.cid, score: p.to, date_assigned: today };
-      if (instrId) body.instructor_id = instrId;
-      await api("competencies/assign.json", body);
+      // de server zet de ingelogde instructeur als instructor_id
+      await api("competencies/assign.json", { user_id: p.uid, id: p.cid, score: p.to, date_assigned: today });
       // lokaal bijwerken zodat het scherm meteen klopt
       const s = DATA.students.find(x => x.id === p.uid);
       s.scores = s.scores.filter(x => x.c !== p.cid);
-      s.scores.push({ c: p.cid, s: p.to, d: today, i: instrId ? instr : "", r: "" });
+      s.scores.push({ c: p.cid, s: p.to, d: today, i: ME.name, r: "" });
       s.lastChange = today;
       s.proposal = propose(s, DATA.clusters, new Set(s.methods || []));
       delete pending[`${p.uid}:${p.cid}`];
       ok++;
     } catch (e) {
+      if (e instanceof NeedLogin) { savePending(); btn.disabled = false; return showLogin(); }
       errors.push(`${compInfo[p.cid]?.name || p.cid}: ${e.message}`);
     }
   }
@@ -267,7 +268,7 @@ async function saveAll() {
 }
 
 async function refresh() {
-  if (!settings().key) { location.hash = "#/instellingen"; return; }
+  if (!ME) return showLogin();
   const btn = $("#refresh"); btn.disabled = true;
   if (!DATA) $("#view").innerHTML = `<div class="spin"></div><p class="none" id="prog">Laden…</p>`;
   try {
@@ -277,13 +278,21 @@ async function refresh() {
     setStatus("");
     route();
   } catch (e) {
+    if (e instanceof NeedLogin) { ME = null; return showLogin(); }
     setStatus(e.message || String(e), true);
-    if (!DATA) $("#view").innerHTML = `<div class="none">Kon geen gegevens laden.<br><br><button class="btn sec" onclick="location.hash='#/instellingen'">Instellingen</button></div>`;
+    if (!DATA) $("#view").innerHTML = `<div class="none">Kon geen gegevens laden.<br><br><button class="btn sec" onclick="location.reload()">Opnieuw proberen</button></div>`;
   } finally { btn.disabled = false; }
 }
 
 // ---------- schermen ----------
 function viewList() {
+  if (!isStaff()) {   // een leerling ziet enkel de eigen pagina
+    const own = DATA.students.find(s => s.id === ME.uid);
+    if (own) { history.replaceState(null, "", "#/leerling/" + own.id); $("#back").hidden = true; return viewStudent(own.id); }
+    $("#title").textContent = "Mijn voortgang";
+    $("#view").innerHTML = `<div class="card none">Er is nog geen opleiding voor jou geregistreerd in gliding.app.</div>`;
+    return;
+  }
   $("#title").textContent = "Voortgang leerlingen";
   const q = ui.q.toLowerCase();
   const arr = DATA.students.filter(s => s.name.toLowerCase().includes(q));
@@ -303,7 +312,7 @@ function viewList() {
       <button class="pill ${ui.sort === "recent" ? "on" : ""}" data-sort="recent">recentste wijziging</button>
       <button class="pill ${ui.sort === "name" ? "on" : ""}" data-sort="name">naam</button></div>
     <div class="list">${items || `<div class="none">Geen resultaten</div>`}</div>
-    <p class="muted small">${DATA.students.length} leerlingen · ${esc(DATA.club)} · bijgewerkt ${new Date(DATA.fetched).toLocaleString("nl-BE", { dateStyle: "short", timeStyle: "short" })}</p>`;
+    <p class="muted small">${DATA.students.length} leerlingen · bijgewerkt ${new Date(DATA.fetched).toLocaleString("nl-BE", { dateStyle: "short", timeStyle: "short" })}</p>`;
   const qi = $("#q");
   qi.oninput = e => { ui.q = e.target.value; const pos = qi.selectionStart; viewList(); const n = $("#q"); n.focus(); n.setSelectionRange(pos, pos); };
   document.querySelectorAll("[data-sort]").forEach(b => b.onclick = () => { ui.sort = b.dataset.sort; store.set("sort", ui.sort); viewList(); });
@@ -321,15 +330,16 @@ function proposalHTML(s) {
     `<li>${badge(r.s)} ${esc(r.name)} <span class="pm">· ${esc(r.cat)}</span></li>`).join("")}${p.repeat.length > MAXR ? `<li class="pm">+${p.repeat.length - MAXR} meer</li>` : ""}</ul>`
     : `<div class="pm">Niets lopend.</div>`;
   const gaps = p.gaps.length ? `<div class="gaps"><b>Nog niet afgetekend, eerder in het curriculum:</b> ${p.gaps.slice(0, MAXG).map(g => `${esc(g.cat)} (${g.n})`).join(", ")}${p.gaps.length > MAXG ? `, +${p.gaps.length - MAXG} meer` : ""}</div>` : "";
-  return `<div class="card proposal"><h3>Voorstel volgende les</h3>
-    <h4>Uitleggen: volgende oefeningen</h4>${explain}
+  return `<div class="card proposal"><h3>${isStaff() ? "Voorstel volgende les" : "Jouw volgende lessen"}</h3>
+    <h4>${isStaff() ? "Uitleggen: volgende oefeningen" : "Volgende oefeningen"}</h4>${explain}
     <h4>Herhalen / verder oefenen</h4>${repeat}${gaps}</div>`;
 }
 
 function viewStudent(id) {
   const s = DATA.students.find(x => x.id === id);
-  if (!s) { location.hash = "#/"; return; }
-  $("#title").textContent = s.name;
+  if (!s || (!isStaff() && id !== ME.uid)) { location.hash = "#/"; return; }
+  $("#title").textContent = isStaff() ? s.name : "Mijn voortgang";
+  const edit = isStaff();
   const scoreBy = Object.fromEntries(s.scores.map(x => [x.c, x]));
   const days = [...new Set(s.scores.map(x => x.d).filter(Boolean))].sort().slice(-N_DAYS);
   const daySet = new Set(days);
@@ -360,8 +370,8 @@ function viewStudent(id) {
         const cells = days.map(d => `<td>${sc && sc.d === d ? badge(sc.s, tip) : `<span class="empty">·</span>`}</td>`).join("");
         let cur;
         if (pd) cur = badge(pd.to) + `<span class="olddate">was ${pd.from === null ? "—" : esc(labelOf(pd.from))}</span>`;
-        else cur = sc ? badge(sc.s, tip) + (daySet.has(sc.d) ? "" : `<span class="olddate">${fmtShort(sc.d)}</span>`) : `<span class="empty">+</span>`;
-        catRows += `<tr class="${recent ? "chg" : ""}${pd ? " pend" : ""}"><td class="ex">${esc(c.name)}</td>${cells}<td class="cur edit" data-c="${c.id}">${cur}</td></tr>`;
+        else cur = sc ? badge(sc.s, tip) + (daySet.has(sc.d) ? "" : `<span class="olddate">${fmtShort(sc.d)}</span>`) : `<span class="empty">${edit ? "+" : "—"}</span>`;
+        catRows += `<tr class="${recent ? "chg" : ""}${pd ? " pend" : ""}"><td class="ex">${esc(c.name)}</td>${cells}<td class="cur${edit ? " edit" : ""}" data-c="${c.id}">${cur}</td></tr>`;
         shown++;
       }
       if (catRows) {
@@ -391,11 +401,11 @@ function viewStudent(id) {
       <thead><tr><th class="ex">Oefening</th>${head}<th class="cur">Nu</th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : `<div class="card none">Geen oefeningen voor deze filter.</div>`}
     <div class="legend">${badge(5)} ${badge(4)} ${badge(3)} ${badge(0)} ${badge("demo")} ${badge("briefing")} ${badge("assigned")} afgetekend ${badge("revoked")} ingetrokken</div>
-    <p class="muted small">Tik op een score in de kolom <b>Nu</b> om ze één stap te verhogen (${STEPS_RANK.map(labelOf).join(" → ")}; afvinkbare oefeningen: ✓). Na de laatste stap keert ze terug naar de oorspronkelijke waarde. Wijzigingen gaan pas naar gliding.app met <b>Bewaar</b> bovenaan. Gebruik de filter <b>Alle</b> om een oefening zonder score te starten.</p>
+    ${edit ? `<p class="muted small">Tik op een score in de kolom <b>Nu</b> om ze één stap te verhogen (${STEPS_RANK.map(labelOf).join(" → ")}; afvinkbare oefeningen: ✓). Na de laatste stap keert ze terug naar de oorspronkelijke waarde. Wijzigingen gaan pas naar gliding.app met <b>Bewaar</b> bovenaan, op naam van ${esc(ME.name)}. Gebruik de filter <b>Alle</b> om een oefening zonder score te starten.</p>` : ""}
     <p class="muted small">Kolommen = de laatste ${N_DAYS} dagen waarop een score wijzigde. De API geeft enkel de meest recente score per oefening.</p>`;
   document.querySelectorAll("#mode button").forEach(b => b.onclick = () => { ui.mode = b.dataset.m; store.set("mode", ui.mode); viewStudent(id, true); });
   const tbl = $("#view table");
-  if (tbl) tbl.addEventListener("click", e => {
+  if (tbl && edit) tbl.addEventListener("click", e => {
     const td = e.target.closest("td.edit");
     if (!td) return;
     const x = $("#view .tablewrap").scrollLeft;
@@ -407,47 +417,170 @@ function viewStudent(id) {
 
 const labelOf = v => v === "assigned" ? "✓" : v === "revoked" ? "✗" : v === "briefing" ? "brief" : String(v);
 
-function viewSettings() {
-  $("#title").textContent = "Instellingen";
-  const { key, club } = settings();
+// ---------- inloggen ----------
+function showLogin(msg) {
+  ME = null;
+  $("#title").textContent = "Inloggen";
+  $("#back").hidden = true;
+  ["#refresh", "#settingsBtn", "#save"].forEach(s => $(s).hidden = true);
+  const inApp = navigator.userAgent.includes("ZweefVoortgangApp");
+  const email = store.get("loginEmail", "");
   $("#view").innerHTML = `
     <div class="card">
-      <label for="club">Club-code</label>
-      <input class="f" id="club" value="${esc(club)}" autocapitalize="off" autocomplete="off">
-      <label for="key">API-sleutel (X-API-KEY)</label>
-      <input class="f" id="key" value="${esc(key)}" type="password" autocapitalize="off" autocomplete="off" spellcheck="false">
-      <p class="muted small">De sleutel blijft enkel op dit toestel. Je vindt hem in gliding.app bij de API-instellingen van de club.</p>
-      <label for="instr">Instructeur</label>
-      ${DATA && DATA.instructors && DATA.instructors.length
-        ? `<select class="f" id="instr"><option value="">(geen: scores moeten dan nog gevalideerd worden)</option>${DATA.instructors.map(i =>
-            `<option value="${i.id}" ${i.id === settings().instrId ? "selected" : ""}>${esc(i.name)}</option>`).join("")}</select>`
-        : `<p class="muted small">Laad eerst de gegevens (sleutel invullen en opslaan); daarna kun je hier een instructeur kiezen.</p>`}
-      <p class="muted small">Scores die je via de app bewaart, worden op naam van deze instructeur gezet.</p>
-      <button class="btn" id="saveSettings">Opslaan en laden</button>
-      ${DATA ? `<button class="btn sec" id="clear">Lokale gegevens wissen</button>` : ""}
-    </div>
-    <p class="muted small" style="text-align:center">Zweef Voortgang · versie ${esc(window.APP_VERSION || "dev")}</p>`;
-  $("#saveSettings").onclick = () => {
-    store.set("club", $("#club").value.trim() || "bzc");
-    store.set("apiKey", $("#key").value.trim());
-    const sel = $("#instr");
-    if (sel && sel.tagName === "SELECT") {
-      store.set("instructorId", sel.value || "0");
-      store.set("instructorName", sel.value ? sel.options[sel.selectedIndex].text : "");
-    }
-    location.hash = "#/";
-    refresh();
+      <h3>Inloggen bij Zweef Voortgang</h3>
+      <p class="muted small">Vul je e-mailadres in. Je krijgt een mail met een inloglink${inApp ? " en een code" : ""} (30 minuten geldig). Daarna blijf je 30 dagen ingelogd.</p>
+      ${msg ? `<p class="small" style="color:var(--s0)">${esc(msg)}</p>` : ""}
+      <label for="email">E-mailadres</label>
+      <input class="f" id="email" type="email" inputmode="email" autocomplete="email" value="${esc(email)}">
+      <button class="btn" id="sendLink">Stuur inlogmail</button>
+      <div id="codeBox" hidden>
+        <p class="small" id="sentMsg"></p>
+        <label for="code">Code uit de mail</label>
+        <input class="f" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 cijfers">
+        <button class="btn" id="sendCode">Inloggen met code</button>
+      </div>
+      ${inApp ? `<p class="muted small">Leerlingen: log in via de website, niet via de app.</p>` : `<p class="muted small">Geen mail gekregen? Kijk ook in je spammap.</p>`}
+    </div>`;
+  $("#sendLink").onclick = async () => {
+    const e = $("#email").value.trim();
+    if (!e) return;
+    store.set("loginEmail", e);
+    $("#sendLink").disabled = true;
+    try {
+      await server("/auth/request", { email: e });
+      $("#codeBox").hidden = false;
+      $("#sentMsg").textContent = `Als ${e} gekend is, is er nu een mail onderweg. ${inApp ? "Vul de code in" : "Klik op de link in de mail, of vul de code in"}.`;
+      if (!inApp) $("#sentMsg").textContent = `Als ${e} gekend is, is er nu een mail onderweg. Klik op de link in de mail.`;
+      if (!inApp) $("#codeBox").querySelectorAll("label,input,button").forEach(x => x.hidden = true);
+    } catch (err) { setStatus(err.message, true); }
+    finally { setTimeout(() => { const b = $("#sendLink"); if (b) b.disabled = false; }, 60000); }
   };
-  const c = $("#clear");
-  if (c) c.onclick = () => { store.del("cache"); DATA = null; $("#view").innerHTML = `<div class="none">Gegevens gewist.</div>`; };
+  $("#sendCode").onclick = async () => {
+    try {
+      await server("/auth/code", { email: $("#email").value.trim(), code: $("#code").value.trim() });
+      location.hash = "#/"; location.reload();
+    } catch (err) { setStatus(err.message, true); }
+  };
 }
 
+async function logout() {
+  if (Object.keys(pending).length && !confirm("Er zijn nog niet bewaarde scores. Toch afmelden? Ze gaan verloren.")) return;
+  try { await server("/auth/logout", {}); } catch (e) { }
+  ["cache", "pending"].forEach(k => store.del(k));
+  pending = {}; DATA = null;
+  location.hash = "#/"; location.reload();
+}
+
+// ---------- account ----------
+const ROLE_LABEL = { leerling: "Leerling", instructeur: "Instructeur", beheerder: "Beheerder" };
+
+function viewAccount() {
+  $("#title").textContent = "Account";
+  $("#view").innerHTML = `
+    <div class="card">
+      <h3>${esc(ME.name)}</h3>
+      <p class="muted">${ROLE_LABEL[ME.role] || ME.role}</p>
+      ${isStaff() ? `<p class="muted small">Scores die je bewaart, worden in gliding.app op jouw naam gezet.</p>` : ""}
+      ${isAdmin() ? `<button class="btn sec" id="toAdmin">Beheer: toegang en e-mailadressen</button>` : ""}
+      <button class="btn sec" id="logout">Afmelden</button>
+    </div>
+    <p class="muted small" style="text-align:center">Zweef Voortgang · versie ${esc(window.APP_VERSION || "dev")}</p>`;
+  $("#logout").onclick = logout;
+  const a = $("#toAdmin"); if (a) a.onclick = () => location.hash = "#/beheer";
+}
+
+// ---------- beheer ----------
+function parseCsv(text) {
+  // verwacht kolommen user_id;naam_gliding;rol;...;email (koppeling.csv) of user_id;naam;rol;email
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(l => l.trim());
+  const sep = (lines[0] || "").includes(";") ? ";" : ",";
+  const head = lines[0].toLowerCase().split(sep).map(h => h.trim());
+  const col = names => head.findIndex(h => names.includes(h));
+  const iu = col(["user_id", "uid", "id"]), iname = col(["naam_gliding", "naam", "name"]), irole = col(["rol", "role"]), imail = col(["email", "e-mail", "mail"]);
+  if (iu < 0 || imail < 0) throw new Error("CSV moet de kolommen user_id en email hebben");
+  return lines.slice(1).map(l => l.split(sep).map(x => x.trim()))
+    .map(c => ({ uid: +c[iu], name: iname >= 0 ? c[iname] : "", role: irole >= 0 ? c[irole] : "leerling", email: c[imail] }))
+    .filter(r => r.uid && r.email && ["leerling", "instructeur", "beheerder"].includes(r.role));
+}
+
+async function viewAdmin() {
+  if (!isAdmin()) { location.hash = "#/"; return; }
+  $("#title").textContent = "Beheer";
+  $("#view").innerHTML = `<div class="spin"></div>`;
+  let people;
+  try { people = await server("/admin/people"); }
+  catch (e) { $("#view").innerHTML = `<div class="card none">${esc(e.message)}</div>`; return; }
+
+  // iedereen uit gliding.app (leerlingen + instructeurs) samen met de gekoppelde adressen
+  const byUid = {};
+  people.forEach(p => { (byUid[p.uid] ??= []).push(p); });
+  const known = new Map();
+  (DATA?.students || []).forEach(s => known.set(s.id, { uid: s.id, name: s.name, role: "leerling" }));
+  (DATA?.instructors || []).forEach(i => known.set(i.id, { uid: i.id, name: i.name.replace(/\s+BE\.\S+$/, ""), role: "instructeur" }));
+  people.forEach(p => { if (!known.has(p.uid)) known.set(p.uid, { uid: p.uid, name: p.name, role: p.role }); });
+  const rows = [...known.values()].sort((a, b) => (a.role === b.role ? 0 : a.role === "leerling" ? 1 : -1) || a.name.localeCompare(b.name));
+  const missing = rows.filter(r => !byUid[r.uid]).length;
+
+  const rowHTML = r => {
+    const p = (byUid[r.uid] || [])[0];
+    const role = p?.role || r.role;
+    return `<div class="arow" data-uid="${r.uid}" data-name="${esc(r.name)}" data-old="${esc(p?.email || "")}">
+      <div class="an"><b>${esc(r.name)}</b><span class="pm">#${r.uid}</span></div>
+      <input class="f" type="email" placeholder="e-mailadres" value="${esc(p?.email || "")}">
+      <select class="f">${["leerling", "instructeur", "beheerder"].map(x => `<option ${x === role ? "selected" : ""}>${x}</option>`).join("")}</select>
+      <div class="abtn"><button class="pill" data-act="save">Bewaar</button>
+      ${p ? `<button class="pill" data-act="del">Verwijder</button><button class="pill" data-act="revoke" title="Meldt deze persoon af op alle toestellen">Afmelden</button>` : ""}</div>
+    </div>`;
+  };
+
+  $("#view").innerHTML = `
+    <div class="card">
+      <h3>Toegang</h3>
+      <p class="muted small">Wie een e-mailadres heeft, kan inloggen met een mail-link. Leerlingen zien enkel hun eigen voortgang en loggen enkel in via de website. ${missing} ${missing === 1 ? "persoon heeft" : "personen hebben"} nog geen adres.</p>
+      <input class="search" id="aq" placeholder="Zoek…">
+      <div id="alist">${rows.map(rowHTML).join("")}</div>
+    </div>
+    <div class="card">
+      <h3>Importeren</h3>
+      <p class="muted small">Plak een CSV met de kolommen <code>user_id</code>, <code>rol</code> en <code>email</code> (bv. koppeling.csv, gescheiden door ;). Rijen met rol "lid" of zonder koppeling worden overgeslagen.</p>
+      <textarea class="f" id="csv" rows="5"></textarea>
+      <button class="btn sec" id="imp">Importeren</button>
+    </div>`;
+
+  $("#aq").oninput = e => {
+    const q = e.target.value.toLowerCase();
+    document.querySelectorAll(".arow").forEach(r => r.hidden = !(r.dataset.name.toLowerCase().includes(q) || r.querySelector("input").value.toLowerCase().includes(q)));
+  };
+  $("#alist").addEventListener("click", async e => {
+    const b = e.target.closest("button[data-act]"); if (!b) return;
+    const row = b.closest(".arow"), uid = +row.dataset.uid, name = row.dataset.name;
+    const email = row.querySelector("input").value.trim(), role = row.querySelector("select").value;
+    try {
+      if (b.dataset.act === "save") await server("/admin/person", { uid, name, role, email, oldEmail: row.dataset.old });
+      if (b.dataset.act === "del" && confirm(`Toegang van ${name} verwijderen?`)) { await server("/admin/delete", { email: row.dataset.old }); await server("/admin/revoke", { uid }); }
+      if (b.dataset.act === "revoke" && confirm(`${name} afmelden op alle toestellen?`)) await server("/admin/revoke", { uid });
+      setStatus("Bewaard."); viewAdmin();
+    } catch (err) { setStatus(err.message, true); }
+  });
+  $("#imp").onclick = async () => {
+    try {
+      const rows = parseCsv($("#csv").value);
+      const r = await server("/admin/import", { rows });
+      setStatus(`${r.imported} geïmporteerd${r.errors.length ? `, ${r.errors.length} fouten: ${r.errors[0]}` : ""}.`, !!r.errors.length);
+      viewAdmin();
+    } catch (err) { setStatus(err.message, true); }
+  };
+}
+
+// ---------- navigatie ----------
 function route(keepScroll) {
+  if (!ME) return showLogin();
   const h = location.hash || "#/";
-  $("#back").hidden = h === "#/";
+  $("#back").hidden = h === "#/" || (!isStaff() && h.startsWith("#/leerling/"));
   if (keepScroll !== true) window.scrollTo(0, 0);
-  if (h === "#/instellingen") return viewSettings();
-  if (!DATA) { if (!settings().key) location.hash = "#/instellingen"; return; }
+  if (h === "#/account") return viewAccount();
+  if (h === "#/beheer") return viewAdmin();
+  if (!DATA) return;
   const m = h.match(/^#\/leerling\/(\d+)/);
   if (m) return viewStudent(+m[1]);
   viewList();
@@ -457,10 +590,24 @@ function route(keepScroll) {
 $("#back").onclick = () => history.length > 1 ? history.back() : (location.hash = "#/");
 $("#refresh").onclick = refresh;
 $("#save").onclick = saveAll;
-updateSaveBtn();
-$("#settingsBtn").onclick = () => location.hash = "#/instellingen";
-window.addEventListener("hashchange", route);
+$("#settingsBtn").onclick = () => location.hash = "#/account";
+window.addEventListener("hashchange", () => route());
 
-try { const c = store.get("cache"); if (c) setData(JSON.parse(c)); } catch (e) { }
-route();
-if (settings().key) refresh();
+(async () => {
+  try { ME = await server("/auth/me"); }
+  catch (e) {
+    if (e instanceof NeedLogin) return showLogin();
+    $("#view").innerHTML = `<div class="card none">Server niet bereikbaar.<br><br><button class="btn sec" onclick="location.reload()">Opnieuw proberen</button></div>`;
+    return;
+  }
+  if (ME.app && ME.role === "leerling") return showLogin("Leerlingen loggen in via de website.");
+  // lokale gegevens van een andere gebruiker nooit tonen
+  try {
+    const c = JSON.parse(store.get("cache") || "null");
+    if (c && c.owner === ME.uid) setData(c); else { store.del("cache"); store.del("pending"); pending = {}; }
+  } catch (e) { }
+  if (!isStaff()) { pending = {}; store.del("pending"); }
+  updateSaveBtn();
+  route();
+  refresh();
+})();
