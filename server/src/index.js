@@ -244,6 +244,8 @@ async function api(req, env, url, ctx) {
 
   if (req.method === "GET") {
     if (path === "competencies.json") return json(await upstream(env, path, "", {}, ctx, 3600));
+    // video's per oefening: { competency_id: [{ id: youtubeId, t: titel }] }, bewaard in KV (niet in de publieke code)
+    if (path === "videos.json") return json((await env.KV.get("videos", "json")) || {});
     if (path === "trainings.json") {
       const d = await upstream(env, path, "", {}, ctx, 300);
       return json(staff ? d : d.filter(t => t.user_id === s.uid));

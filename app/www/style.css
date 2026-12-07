@@ -111,3 +111,6 @@ textarea.f{font:13px/1.4 ui-monospace,Consolas,monospace;resize:vertical}
 .previewbar{background:#fff7e0;border-color:#f0d58a;font-size:14px}
 .previewbar a{margin-left:6px}
 @media (prefers-color-scheme:dark){.previewbar{background:#3a3220;border-color:#6b5a2a}}
+a.vid{display:inline-block;margin-left:6px;padding:0 7px;border-radius:9px;font-size:12px;line-height:18px;white-space:nowrap;text-decoration:none;background:#fde8e8;color:#b42318;vertical-align:1px}
+a.vid:hover{background:#fbd5d5}
+@media (prefers-color-scheme:dark){a.vid{background:#4a1d1d;color:#ffb4ab}}

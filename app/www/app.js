@@ -76,9 +76,10 @@ async function pool(items, n, fn) {
 async function loadAll(progress) {
   const year = new Date().getFullYear();
   progress("Catalogus, opleidingen en vluchten ophalen…");
-  const [catalog, trainings, fl1, fl0] = await Promise.all([
+  const [catalog, trainings, fl1, fl0, videos] = await Promise.all([
     api("competencies.json"), api("trainings.json"),
     api(`flights.json?year=${year}`), api(`flights.json?year=${year - 1}`).catch(() => []),
+    api("videos.json").catch(() => ({})),
   ]);
 
   // catalogus
@@ -141,7 +142,7 @@ async function loadAll(progress) {
   });
   const instructors = Object.entries(instr).map(([id, name]) => ({ id: +id, name })).sort((a, b) => a.name.localeCompare(b.name));
 
-  return { fetched: new Date().toISOString(), owner: ME.uid, clusters, instructors,
+  return { fetched: new Date().toISOString(), owner: ME.uid, clusters, instructors, videos,
            students: [...students.values()].sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
@@ -154,7 +155,7 @@ function propose(s, clusters, flown) {
   const repeat = [];
   for (const cl of clusters) for (const cat of cl.cats) for (const c of cat.comps) {
     const sc = scores[c.id];
-    if (sc && !isDone(sc)) repeat.push({ cluster: cl.name, cat: cat.name, name: c.name, s: sc.s, d: sc.d });
+    if (sc && !isDone(sc)) repeat.push({ cluster: cl.name, cat: cat.name, id: c.id, name: c.name, s: sc.s, d: sc.d });
   }
 
   const nDone = cid => byId[cid].cats.reduce((a, cat) => a + cat.comps.filter(c => isDone(scores[c.id])).length, 0);
@@ -178,7 +179,7 @@ function propose(s, clusters, flown) {
     }
     let taken = 0;
     for (const cat of cats.slice(frontier)) {
-      const items = cat.comps.filter(c => !scores[c.id]).map(c => c.name);
+      const items = cat.comps.filter(c => !scores[c.id]).map(c => ({ id: c.id, name: c.name }));
       if (!items.length) continue;
       explain.push({ cluster: byId[cid].name, cat: cat.name, items, total: cat.comps.length });
       if (++taken === nCats) break;
@@ -323,15 +324,21 @@ function viewList() {
 let preview = false;
 const staffView = () => isStaff() && !preview;
 
+// links naar uitlegvideo's bij een oefening (tabel komt van de server: /api/videos.json)
+function videoLinks(cid) {
+  const v = (DATA && DATA.videos && DATA.videos[cid]) || [];
+  return v.map(x => ` <a class="vid" href="https://youtu.be/${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="${esc(x.t)}">▶ video</a>`).join("");
+}
+
 function proposalHTML(s) {
   const p = s.proposal, MAXR = 8, MAXG = 4;
   const explain = p.explain.length ? p.explain.map(e => `
     <div class="pcat"><div class="pt">${esc(e.cat)}</div>
       <div class="pm">${esc(e.cluster)}${e.items.length < e.total ? ` · ${e.items.length}/${e.total} open` : ""}</div>
-      <ul>${e.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul></div>`).join("")
+      <ul>${e.items.map(i => `<li>${esc(i.name ?? i)}${videoLinks(i.id)}</li>`).join("")}</ul></div>`).join("")
     : `<div class="pm">Geen open oefeningen in de lopende modules.</div>`;
   const repeat = p.repeat.length ? `<ul class="rep">${p.repeat.slice(0, MAXR).map(r =>
-    `<li>${badge(r.s)} ${esc(r.name)} <span class="pm">· ${esc(r.cat)}</span></li>`).join("")}${p.repeat.length > MAXR ? `<li class="pm">+${p.repeat.length - MAXR} meer</li>` : ""}</ul>`
+    `<li>${badge(r.s)} ${esc(r.name)}${videoLinks(r.id)} <span class="pm">· ${esc(r.cat)}</span></li>`).join("")}${p.repeat.length > MAXR ? `<li class="pm">+${p.repeat.length - MAXR} meer</li>` : ""}</ul>`
     : `<div class="pm">Niets lopend.</div>`;
   const gaps = p.gaps.length ? `<div class="gaps"><b>Nog niet afgetekend, eerder in het curriculum:</b> ${p.gaps.slice(0, MAXG).map(g => `${esc(g.cat)} (${g.n})`).join(", ")}${p.gaps.length > MAXG ? `, +${p.gaps.length - MAXG} meer` : ""}</div>` : "";
   return `<div class="card proposal"><h3>${staffView() ? "Voorstel volgende les" : "Jouw volgende lessen"}</h3>
@@ -375,7 +382,7 @@ function viewStudent(id) {
         let cur;
         if (pd) cur = badge(pd.to) + `<span class="olddate">was ${pd.from === null ? "—" : esc(labelOf(pd.from))}</span>`;
         else cur = sc ? badge(sc.s, tip) + (daySet.has(sc.d) ? "" : `<span class="olddate">${fmtShort(sc.d)}</span>`) : `<span class="empty">${edit ? "+" : "—"}</span>`;
-        catRows += `<tr class="${recent ? "chg" : ""}${pd ? " pend" : ""}"><td class="ex">${esc(c.name)}</td>${cells}<td class="cur${edit ? " edit" : ""}" data-c="${c.id}">${cur}</td></tr>`;
+        catRows += `<tr class="${recent ? "chg" : ""}${pd ? " pend" : ""}"><td class="ex">${esc(c.name)}${videoLinks(c.id)}</td>${cells}<td class="cur${edit ? " edit" : ""}" data-c="${c.id}">${cur}</td></tr>`;
         shown++;
       }
       if (catRows) {
