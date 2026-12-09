@@ -23,7 +23,7 @@ const store = {
 ["apiKey", "club", "instructorId", "instructorName"].forEach(k => store.del(k));
 
 let ME = null;   // { uid, role, name, app } van de ingelogde persoon
-const isStaff = () => !!ME && ME.role !== "leerling";
+const isStaff = () => !!ME && (ME.role === "instructeur" || ME.role === "beheerder");
 const isAdmin = () => !!ME && ME.role === "beheerder";
 class NeedLogin extends Error { }
 
@@ -541,7 +541,7 @@ async function viewAdmin() {
     return `<div class="arow" data-uid="${r.uid}" data-name="${esc(r.name)}" data-old="${esc(p?.email || "")}">
       <label class="an">${p ? `<input type="checkbox" class="inv" data-role="${esc(role)}" data-invited="${p.invited ? 1 : ""}">` : ""}<span><b>${esc(r.name)}</b><span class="pm">#${r.uid}${p?.invited ? ` · uitgenodigd ${fmtShort(p.invited)}` : ""}</span></span></label>
       <input class="f" type="email" placeholder="e-mailadres" value="${esc(p?.email || "")}">
-      <select class="f">${["leerling", "instructeur", "beheerder"].map(x => `<option ${x === role ? "selected" : ""}>${x}</option>`).join("")}</select>
+      <select class="f">${["leerling", "lid", "instructeur", "beheerder"].map(x => `<option ${x === role ? "selected" : ""}>${x}</option>`).join("")}</select>
       <div class="abtn"><button class="pill" data-act="save">Bewaar</button>
       ${p ? `<button class="pill" data-act="del">Verwijder</button><button class="pill" data-act="revoke" title="Meldt deze persoon af op alle toestellen">Afmelden</button>` : ""}</div>
     </div>`;
@@ -563,11 +563,52 @@ async function viewAdmin() {
       <div id="alist">${rows.map(rowHTML).join("")}</div>
     </div>
     <div class="card">
+      <h3>Persoon toevoegen</h3>
+      <p class="muted small">Voor wie niet in de lijst hierboven staat, bv. een <b>lid</b> dat geen leerling meer is. Een lid ziet enkel de eigen opleidingsgegevens en logt enkel in via de website. Zoek op naam: de lijst bevat iedereen die de laatste twee jaar vloog.</p>
+      <div class="addform">
+        <label>Naam<input class="f" id="addName" list="pilots" placeholder="typ een naam…" autocomplete="off"></label>
+        <datalist id="pilots"></datalist>
+        <label>E-mailadres<input class="f" id="addEmail" type="email" placeholder="naam@voorbeeld.be"></label>
+        <label>Rol<select class="f" id="addRole">${["lid", "leerling", "instructeur", "beheerder"].map(x => `<option>${x}</option>`).join("")}</select></label>
+        <div class="muted small" id="addInfo">&nbsp;</div>
+        <button class="savebtn" id="addBtn">Toevoegen</button>
+      </div>
+    </div>
+    <div class="card">
       <h3>Importeren</h3>
       <p class="muted small">Plak een CSV met de kolommen <code>user_id</code>, <code>rol</code> en <code>email</code> (bv. koppeling.csv, gescheiden door ;). Rijen met rol "lid" of zonder koppeling worden overgeslagen.</p>
       <textarea class="f" id="csv" rows="5"></textarea>
       <button class="btn sec" id="imp">Importeren</button>
     </div>`;
+
+  // persoon toevoegen: namen + gliding.app-id's uit de vluchten van dit en vorig jaar
+  const pilots = new Map();   // naam -> uid
+  const yr = new Date().getFullYear();
+  Promise.all([api(`flights.json?year=${yr}`), api(`flights.json?year=${yr - 1}`)].map(p => p.catch(() => [])))
+    .then(lists => {
+      for (const f of lists.flat()) for (const [i, n] of [["gezagvoerder_id", "gezagvoerder_naam"], ["tweede_inzittende_id", "tweede_inzittende_naam"]])
+        if (f[i] && f[n] && !pilots.has(f[n].trim())) pilots.set(f[n].trim(), f[i]);
+      const dl = $("#pilots");
+      if (dl) dl.innerHTML = [...pilots.keys()].sort((a, b) => a.localeCompare(b)).map(n => `<option value="${esc(n)}">`).join("");
+    });
+  const pick = () => {
+    const name = $("#addName").value.trim(), uid = pilots.get(name);
+    const has = uid && byUid[uid];
+    $("#addInfo").textContent = !name ? " " : !uid ? "Niet gevonden: kies een naam uit de lijst."
+      : has ? `#${uid} · heeft al toegang als ${has[0].role}; toevoegen vervangt dat niet maar geeft een extra adres.` : `#${uid}`;
+    return uid;
+  };
+  $("#addName").oninput = pick;
+  $("#addBtn").onclick = async () => {
+    const uid = pick(), name = $("#addName").value.trim(), email = $("#addEmail").value.trim(), role = $("#addRole").value;
+    if (!uid) return setStatus("Kies een naam uit de lijst.", true);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return setStatus("Vul een geldig e-mailadres in.", true);
+    try {
+      await server("/admin/person", { uid, name, role, email });
+      setStatus(`${name} toegevoegd als ${role}. Gebruik Uitnodigen om de inlogmail te sturen.`);
+      viewAdmin();
+    } catch (err) { setStatus(err.message, true); }
+  };
 
   $("#aq").oninput = e => {
     const q = e.target.value.toLowerCase();
@@ -653,7 +694,7 @@ window.addEventListener("hashchange", () => route());
     $("#view").innerHTML = `<div class="card none">Server niet bereikbaar.<br><br><button class="btn sec" onclick="location.reload()">Opnieuw proberen</button></div>`;
     return;
   }
-  if (ME.app && ME.role === "leerling") return showLogin("Leerlingen loggen in via de website.");
+  if (ME.app && !isStaff()) return showLogin("Leerlingen loggen in via de website.");
   // lokale gegevens van een andere gebruiker nooit tonen
   try {
     const c = JSON.parse(store.get("cache") || "null");

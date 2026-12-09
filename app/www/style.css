@@ -120,3 +120,8 @@ a.vid:hover{background:#fbd5d5}
 .arow label.an{flex-direction:row;align-items:center;gap:8px;cursor:pointer}
 .arow label.an > span{display:flex;flex-direction:column;min-width:0}
 .arow .inv{width:18px;height:18px;flex:none;accent-color:var(--accent)}
+.addform{display:grid;grid-template-columns:2fr 2fr 130px;gap:8px;align-items:end}
+.addform label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted, #667085)}
+.addform #addInfo{grid-column:1/3}
+.addform .savebtn{justify-self:end}
+@media (max-width:700px){.addform{grid-template-columns:1fr}.addform #addInfo{grid-column:auto}}

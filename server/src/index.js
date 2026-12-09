@@ -10,7 +10,8 @@ const INVITE_TTL = 7 * 24 * 3600;     // link in een uitnodiging (beheerder): 7 
 const CODE_TRIES = 5;                 // daarna is de code ongeldig
 const RESEND_WAIT = 60;               // minstens 60 s tussen twee mails naar hetzelfde adres
 const APP_UA = "ZweefVoortgangApp";   // staat in de user-agent van de Android-app
-const ROLES = ["leerling", "instructeur", "beheerder"];
+const ROLES = ["leerling", "lid", "instructeur", "beheerder"];
+const webOnly = r => r === "leerling" || r === "lid";   // enkel eigen gegevens, enkel via de website
 const COOKIE = "zv_session";
 
 export default {
@@ -80,7 +81,7 @@ async function createSession(env, person) {
 async function requireSession(req, env) {
   const s = await getSession(req, env);
   if (!s) throw new HttpError(401, "Niet ingelogd");
-  if (isApp(req) && s.role === "leerling") throw new HttpError(403, "Leerlingen loggen in via de website.");
+  if (isApp(req) && webOnly(s.role)) throw new HttpError(403, "Leerlingen loggen in via de website.");
   return s;
 }
 const isStaff = s => s.role === "instructeur" || s.role === "beheerder";
@@ -113,7 +114,7 @@ async function auth(req, env, url) {
     }
     console.log(`inlogaanvraag: ${person ? `gekend (uid ${person.uid}, ${person.role})` : "onbekend adres"}${env.ADMIN_EMAIL ? "" : " | ADMIN_EMAIL niet ingesteld"}`);
     if (!person) return generic;
-    if (isApp(req) && person.role === "leerling" && !adminUids(env).includes(person.uid)) return generic;
+    if (isApp(req) && webOnly(person.role) && !adminUids(env).includes(person.uid)) return generic;
     if (await env.KV.get("rl:" + email)) { console.log("inlogaanvraag: te snel na vorige mail, overgeslagen"); return generic; }
     await env.KV.put("rl:" + email, "1", { expirationTtl: RESEND_WAIT });
 
@@ -166,7 +167,7 @@ async function auth(req, env, url) {
     await env.KV.delete("logincode:" + email);
     await env.KV.delete("login:" + rec.tokenHash);
     if (!person) throw bad();
-    if (isApp(req) && person.role === "leerling" && !adminUids(env).includes(person.uid)) throw new HttpError(403, "Leerlingen loggen in via de website.");
+    if (isApp(req) && webOnly(person.role) && !adminUids(env).includes(person.uid)) throw new HttpError(403, "Leerlingen loggen in via de website.");
     return json({ ok: true }, 200, { "set-cookie": await createSession(env, person) });
   }
 
@@ -196,24 +197,25 @@ async function sendLoginMail(env, email, name, link, code, role, invite = null) 
   if (invite) {
     const what = role === "leerling"
       ? "Je kan er zelf volgen waar je staat in je opleiding: welke oefeningen al afgetekend zijn, wat de volgende lessen zijn en uitlegvideo's bij de oefeningen."
-      : "Je kan er de voortgang van de leerlingen volgen en scores geven.";
+      : role === "lid" ? "Je kan er je eigen opleidingsgegevens en afgetekende oefeningen bekijken."
+      :"Je kan er de voortgang van de leerlingen volgen en scores geven.";
     subject = "Uitnodiging: Zweef Voortgang";
     html = `<p>Hallo ${esc(name)},</p>
 <p>${esc(invite.from)} nodigt je uit voor <b>Zweef Voortgang</b> van de club. ${esc(what)}</p>
 <p>Klik op de knop om meteen in te loggen. De knop werkt één keer en is 7 dagen geldig; daarna blijf je 30 dagen ingelogd.</p>
 ${btn}
-<p>Later opnieuw inloggen: ga naar <a href="${invite.site}">${invite.site}</a>, vul dit e-mailadres in en je krijgt een nieuwe inlogmail.${role === "leerling" ? "" : " In de Android-app krijg je zo ook een code."}</p>
+<p>Later opnieuw inloggen: ga naar <a href="${invite.site}">${invite.site}</a>, vul dit e-mailadres in en je krijgt een nieuwe inlogmail.${webOnly(role) ? "" : " In de Android-app krijg je zo ook een code."}</p>
 <p style="color:#666;font-size:13px">Tip: zet de website op het startscherm van je gsm (browsermenu → Toevoegen aan startscherm).</p>`;
     text = `Hallo ${name},\n\n${invite.from} nodigt je uit voor Zweef Voortgang. ${what}\n\nMeteen inloggen (één keer bruikbaar, 7 dagen geldig):\n${link}\n\nLater opnieuw inloggen: ${invite.site} , vul dit e-mailadres in.`;
   } else {
-    const viaApp = role !== "leerling" ? `<p>In de Android-app: vul deze code in: <b style="font-size:20px;letter-spacing:2px">${code}</b></p>` : "";
+    const viaApp = !webOnly(role) ? `<p>In de Android-app: vul deze code in: <b style="font-size:20px;letter-spacing:2px">${code}</b></p>` : "";
     subject = "Inloggen bij Zweef Voortgang";
     html = `<p>Hallo ${esc(name)},</p>
 <p>Klik op de knop om in te loggen bij <b>Zweef Voortgang</b>. De link werkt één keer en is 30 minuten geldig.</p>
 ${btn}
 ${viaApp}
 <p style="color:#666;font-size:13px">Heb je dit niet aangevraagd? Dan mag je deze mail negeren.</p>`;
-    text = `Hallo ${name},\n\nInloggen bij Zweef Voortgang (één keer bruikbaar, 30 minuten geldig):\n${link}\n${role !== "leerling" ? `\nCode voor de Android-app: ${code}\n` : ""}\nHeb je dit niet aangevraagd? Negeer deze mail dan.`;
+    text = `Hallo ${name},\n\nInloggen bij Zweef Voortgang (één keer bruikbaar, 30 minuten geldig):\n${link}\n${!webOnly(role) ? `\nCode voor de Android-app: ${code}\n` : ""}\nHeb je dit niet aangevraagd? Negeer deze mail dan.`;
   }
 
   if (!env.BREVO_API_KEY) {
