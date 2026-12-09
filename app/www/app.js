@@ -327,7 +327,7 @@ const staffView = () => isStaff() && !preview;
 // links naar uitlegvideo's per oefening (= categorie); tabel komt van de server: /api/videos.json
 function videoLinks(catId) {
   const v = (DATA && DATA.videos && DATA.videos[catId]) || [];
-  return v.map(x => ` <a class="vid" href="https://youtu.be/${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="${esc(x.t)}">▶ video</a>`).join("");
+  return v.map(x => ` <a class="vid" href="https://youtu.be/${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="${esc(x.t)}">▶ ${esc((x.t.match(/^\d+/) || ["video"])[0])}</a>`).join("");
 }
 
 function proposalHTML(s) {
