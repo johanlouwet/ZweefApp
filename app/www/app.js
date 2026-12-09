@@ -720,6 +720,8 @@ function route(keepScroll) {
 
 // ---------- start ----------
 $("#back").onclick = () => history.length > 1 ? history.back() : (location.hash = "#/");
+// home: instructeur naar de leerlingenlijst, leerling/lid naar de eigen pagina (viewList stuurt door)
+$("#home").onclick = () => { ui.q = ""; if ((location.hash || "#/") === "#/") route(); else location.hash = "#/"; };
 $("#refresh").onclick = refresh;
 $("#save").onclick = saveAll;
 $("#settingsBtn").onclick = () => location.hash = "#/account";
