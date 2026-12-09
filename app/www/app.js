@@ -90,7 +90,7 @@ async function loadAll(progress) {
       const comps = [...cat.competencies].sort((a, b) => a.order - b.order)
         .map(c => ({ id: c.id, name: (c.label || c.unique_key).trim(), scoring: c.scoring }));
       comps.forEach(c => compCluster[c.id] = cl.id);
-      return { name: (cat.label || cat.name || `Blok ${i + 1}`).trim(), comps };
+      return { id: cat.id, name: (cat.label || cat.name || `Blok ${i + 1}`).trim(), comps };
     });
     clusters.push({ id: cl.id, name: cl.name, cats });
   }
@@ -181,7 +181,7 @@ function propose(s, clusters, flown) {
     for (const cat of cats.slice(frontier)) {
       const items = cat.comps.filter(c => !scores[c.id]).map(c => ({ id: c.id, name: c.name }));
       if (!items.length) continue;
-      explain.push({ cluster: byId[cid].name, cat: cat.name, items, total: cat.comps.length });
+      explain.push({ cluster: byId[cid].name, cat: cat.name, catId: cat.id, items, total: cat.comps.length });
       if (++taken === nCats) break;
     }
   }
@@ -324,21 +324,21 @@ function viewList() {
 let preview = false;
 const staffView = () => isStaff() && !preview;
 
-// links naar uitlegvideo's bij een oefening (tabel komt van de server: /api/videos.json)
-function videoLinks(cid) {
-  const v = (DATA && DATA.videos && DATA.videos[cid]) || [];
+// links naar uitlegvideo's per oefening (= categorie); tabel komt van de server: /api/videos.json
+function videoLinks(catId) {
+  const v = (DATA && DATA.videos && DATA.videos[catId]) || [];
   return v.map(x => ` <a class="vid" href="https://youtu.be/${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="${esc(x.t)}">▶ video</a>`).join("");
 }
 
 function proposalHTML(s) {
   const p = s.proposal, MAXR = 8, MAXG = 4;
   const explain = p.explain.length ? p.explain.map(e => `
-    <div class="pcat"><div class="pt">${esc(e.cat)}</div>
+    <div class="pcat"><div class="pt">${esc(e.cat)}${videoLinks(e.catId)}</div>
       <div class="pm">${esc(e.cluster)}${e.items.length < e.total ? ` · ${e.items.length}/${e.total} open` : ""}</div>
-      <ul>${e.items.map(i => `<li>${esc(i.name ?? i)}${videoLinks(i.id)}</li>`).join("")}</ul></div>`).join("")
+      <ul>${e.items.map(i => `<li>${esc(i.name ?? i)}</li>`).join("")}</ul></div>`).join("")
     : `<div class="pm">Geen open oefeningen in de lopende modules.</div>`;
   const repeat = p.repeat.length ? `<ul class="rep">${p.repeat.slice(0, MAXR).map(r =>
-    `<li>${badge(r.s)} ${esc(r.name)}${videoLinks(r.id)} <span class="pm">· ${esc(r.cat)}</span></li>`).join("")}${p.repeat.length > MAXR ? `<li class="pm">+${p.repeat.length - MAXR} meer</li>` : ""}</ul>`
+    `<li>${badge(r.s)} ${esc(r.name)} <span class="pm">· ${esc(r.cat)}</span></li>`).join("")}${p.repeat.length > MAXR ? `<li class="pm">+${p.repeat.length - MAXR} meer</li>` : ""}</ul>`
     : `<div class="pm">Niets lopend.</div>`;
   const gaps = p.gaps.length ? `<div class="gaps"><b>Nog niet afgetekend, eerder in het curriculum:</b> ${p.gaps.slice(0, MAXG).map(g => `${esc(g.cat)} (${g.n})`).join(", ")}${p.gaps.length > MAXG ? `, +${p.gaps.length - MAXG} meer` : ""}</div>` : "";
   return `<div class="card proposal"><h3>${staffView() ? "Voorstel volgende les" : "Jouw volgende lessen"}</h3>
@@ -382,15 +382,15 @@ function viewStudent(id) {
         let cur;
         if (pd) cur = badge(pd.to) + `<span class="olddate">was ${pd.from === null ? "—" : esc(labelOf(pd.from))}</span>`;
         else cur = sc ? badge(sc.s, tip) + (daySet.has(sc.d) ? "" : `<span class="olddate">${fmtShort(sc.d)}</span>`) : `<span class="empty">${edit ? "+" : "—"}</span>`;
-        catRows += `<tr class="${recent ? "chg" : ""}${pd ? " pend" : ""}"><td class="ex">${esc(c.name)}${videoLinks(c.id)}</td>${cells}<td class="cur${edit ? " edit" : ""}" data-c="${c.id}">${cur}</td></tr>`;
+        catRows += `<tr class="${recent ? "chg" : ""}${pd ? " pend" : ""}"><td class="ex">${esc(c.name)}</td>${cells}<td class="cur${edit ? " edit" : ""}" data-c="${c.id}">${cur}</td></tr>`;
         shown++;
       }
       if (catRows) {
-        if (cl.cats.length > 1) block += `<tr class="cat"><td class="ex">${esc(cat.name)}</td><td colspan="${days.length + 1}"></td></tr>`;
+        if (cl.cats.length > 1) block += `<tr class="cat"><td class="ex">${esc(cat.name)}${videoLinks(cat.id)}</td><td colspan="${days.length + 1}"></td></tr>`;
         block += catRows;
       }
     }
-    if (block) rows += `<tr class="grp"><td class="ex">${esc(cl.name)}<div class="pm">${done}/${tot} afgerond</div></td><td colspan="${days.length + 1}"></td></tr>` + block;
+    if (block) rows += `<tr class="grp"><td class="ex">${esc(cl.name)}${cl.cats.length === 1 ? videoLinks(cl.cats[0].id) : ""}<div class="pm">${done}/${tot} afgerond</div></td><td colspan="${days.length + 1}"></td></tr>` + block;
   }
   const head = days.map(d => { const f = s.flights[d]; return `<th>${fmtDay(d)}<span class="dsub">${f ? `${f.n}× · ${f.min}′` : "geen vl."}</span></th>`; }).join("");
 
