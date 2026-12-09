@@ -539,7 +539,7 @@ async function viewAdmin() {
     const p = (byUid[r.uid] || [])[0];
     const role = p?.role || r.role;
     return `<div class="arow" data-uid="${r.uid}" data-name="${esc(r.name)}" data-old="${esc(p?.email || "")}">
-      <div class="an"><b>${esc(r.name)}</b><span class="pm">#${r.uid}</span></div>
+      <label class="an">${p ? `<input type="checkbox" class="inv" data-role="${esc(role)}" data-invited="${p.invited ? 1 : ""}">` : ""}<span><b>${esc(r.name)}</b><span class="pm">#${r.uid}${p?.invited ? ` · uitgenodigd ${fmtShort(p.invited)}` : ""}</span></span></label>
       <input class="f" type="email" placeholder="e-mailadres" value="${esc(p?.email || "")}">
       <select class="f">${["leerling", "instructeur", "beheerder"].map(x => `<option ${x === role ? "selected" : ""}>${x}</option>`).join("")}</select>
       <div class="abtn"><button class="pill" data-act="save">Bewaar</button>
@@ -552,6 +552,14 @@ async function viewAdmin() {
       <h3>Toegang</h3>
       <p class="muted small">Wie een e-mailadres heeft, kan inloggen met een mail-link. Leerlingen zien enkel hun eigen voortgang en loggen enkel in via de website. ${missing} ${missing === 1 ? "persoon heeft" : "personen hebben"} nog geen adres.</p>
       <input class="search" id="aq" placeholder="Zoek…">
+      <div class="invbar">
+        <span class="muted small">Selecteer:</span>
+        <button class="pill" data-sel="leerling">leerlingen</button>
+        <button class="pill" data-sel="new">nog niet uitgenodigd</button>
+        <button class="pill" data-sel="none">geen</button>
+        <button class="savebtn" id="invite" disabled>Uitnodigen</button>
+      </div>
+      <p class="muted small">Een uitnodiging is een mail met uitleg en een inlogknop die 7 dagen geldig is.</p>
       <div id="alist">${rows.map(rowHTML).join("")}</div>
     </div>
     <div class="card">
@@ -563,12 +571,12 @@ async function viewAdmin() {
 
   $("#aq").oninput = e => {
     const q = e.target.value.toLowerCase();
-    document.querySelectorAll(".arow").forEach(r => r.hidden = !(r.dataset.name.toLowerCase().includes(q) || r.querySelector("input").value.toLowerCase().includes(q)));
+    document.querySelectorAll(".arow").forEach(r => r.hidden = !(r.dataset.name.toLowerCase().includes(q) || r.querySelector("input[type=email]").value.toLowerCase().includes(q)));
   };
   $("#alist").addEventListener("click", async e => {
     const b = e.target.closest("button[data-act]"); if (!b) return;
     const row = b.closest(".arow"), uid = +row.dataset.uid, name = row.dataset.name;
-    const email = row.querySelector("input").value.trim(), role = row.querySelector("select").value;
+    const email = row.querySelector("input[type=email]").value.trim(), role = row.querySelector("select").value;
     try {
       if (b.dataset.act === "save") await server("/admin/person", { uid, name, role, email, oldEmail: row.dataset.old });
       if (b.dataset.act === "del" && confirm(`Toegang van ${name} verwijderen?`)) { await server("/admin/delete", { email: row.dataset.old }); await server("/admin/revoke", { uid }); }
@@ -576,6 +584,36 @@ async function viewAdmin() {
       setStatus("Bewaard."); viewAdmin();
     } catch (err) { setStatus(err.message, true); }
   });
+  // uitnodigen: aanvinken (zichtbare rijen) en versturen
+  const boxes = () => [...document.querySelectorAll("#alist .inv")];
+  const upd = () => {
+    const n = boxes().filter(x => x.checked).length;
+    $("#invite").disabled = !n;
+    $("#invite").textContent = n ? `Uitnodigen (${n})` : "Uitnodigen";
+  };
+  $("#alist").addEventListener("change", e => { if (e.target.classList.contains("inv")) upd(); });
+  document.querySelectorAll(".invbar [data-sel]").forEach(b => b.onclick = () => {
+    const m = b.dataset.sel;
+    boxes().forEach(x => {
+      const visible = !x.closest(".arow").hidden;
+      x.checked = m === "none" ? false
+        : visible && (m === "leerling" ? x.dataset.role === "leerling" : !x.dataset.invited);
+    });
+    upd();
+  });
+  $("#invite").onclick = async () => {
+    const sel = boxes().filter(x => x.checked).map(x => x.closest(".arow"));
+    if (!sel.length) return;
+    const names = sel.map(r => r.dataset.name);
+    if (!confirm(`Uitnodiging mailen naar ${sel.length} ${sel.length === 1 ? "persoon" : "personen"}?\n\n${names.slice(0, 15).join(", ")}${names.length > 15 ? ` en ${names.length - 15} anderen` : ""}`)) return;
+    $("#invite").disabled = true; $("#invite").textContent = "Versturen…";
+    try {
+      const r = await server("/admin/invite", { emails: sel.map(row => row.dataset.old) });
+      setStatus(`${r.sent} uitnodiging${r.sent === 1 ? "" : "en"} verstuurd${r.errors.length ? `, ${r.errors.length} mislukt: ${r.errors[0]}` : ""}.`, !!r.errors.length);
+      viewAdmin();
+    } catch (err) { setStatus(err.message, true); upd(); }
+  };
+
   $("#imp").onclick = async () => {
     try {
       const rows = parseCsv($("#csv").value);

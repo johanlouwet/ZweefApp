@@ -114,3 +114,9 @@ textarea.f{font:13px/1.4 ui-monospace,Consolas,monospace;resize:vertical}
 a.vid{display:inline-block;margin-left:6px;padding:0 7px;border-radius:9px;font-size:12px;line-height:18px;white-space:nowrap;text-decoration:none;background:#fde8e8;color:#b42318;vertical-align:1px}
 a.vid:hover{background:#fbd5d5}
 @media (prefers-color-scheme:dark){a.vid{background:#4a1d1d;color:#ffb4ab}}
+.invbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 2px}
+.invbar .savebtn{margin-left:auto}
+.invbar .savebtn:disabled{opacity:.45;cursor:default}
+.arow label.an{flex-direction:row;align-items:center;gap:8px;cursor:pointer}
+.arow label.an > span{display:flex;flex-direction:column;min-width:0}
+.arow .inv{width:18px;height:18px;flex:none;accent-color:var(--accent)}

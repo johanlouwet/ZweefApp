@@ -6,6 +6,7 @@
 
 const SESSION_TTL = 30 * 24 * 3600;   // 30 dagen
 const LOGIN_TTL = 30 * 60;            // link/code 30 minuten geldig
+const INVITE_TTL = 7 * 24 * 3600;     // link in een uitnodiging (beheerder): 7 dagen geldig
 const CODE_TRIES = 5;                 // daarna is de code ongeldig
 const RESEND_WAIT = 60;               // minstens 60 s tussen twee mails naar hetzelfde adres
 const APP_UA = "ZweefVoortgangApp";   // staat in de user-agent van de Android-app
@@ -189,18 +190,35 @@ h1{font-size:20px;margin:0 0 8px}button{width:100%;padding:12px;border:0;border-
 </style></head><body><main><h1>${esc(title)}</h1>${body}</main></body></html>`;
 }
 
-async function sendLoginMail(env, email, name, link, code, role) {
-  const viaApp = role !== "leerling" ? `<p>In de Android-app: vul deze code in: <b style="font-size:20px;letter-spacing:2px">${code}</b></p>` : "";
-  const html = `<p>Hallo ${esc(name)},</p>
+async function sendLoginMail(env, email, name, link, code, role, invite = null) {
+  const btn = `<p><a href="${link}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Inloggen</a></p>`;
+  let subject, html, text;
+  if (invite) {
+    const what = role === "leerling"
+      ? "Je kan er zelf volgen waar je staat in je opleiding: welke oefeningen al afgetekend zijn, wat de volgende lessen zijn en uitlegvideo's bij de oefeningen."
+      : "Je kan er de voortgang van de leerlingen volgen en scores geven.";
+    subject = "Uitnodiging: Zweef Voortgang";
+    html = `<p>Hallo ${esc(name)},</p>
+<p>${esc(invite.from)} nodigt je uit voor <b>Zweef Voortgang</b> van de club. ${esc(what)}</p>
+<p>Klik op de knop om meteen in te loggen. De knop werkt één keer en is 7 dagen geldig; daarna blijf je 30 dagen ingelogd.</p>
+${btn}
+<p>Later opnieuw inloggen: ga naar <a href="${invite.site}">${invite.site}</a>, vul dit e-mailadres in en je krijgt een nieuwe inlogmail.${role === "leerling" ? "" : " In de Android-app krijg je zo ook een code."}</p>
+<p style="color:#666;font-size:13px">Tip: zet de website op het startscherm van je gsm (browsermenu → Toevoegen aan startscherm).</p>`;
+    text = `Hallo ${name},\n\n${invite.from} nodigt je uit voor Zweef Voortgang. ${what}\n\nMeteen inloggen (één keer bruikbaar, 7 dagen geldig):\n${link}\n\nLater opnieuw inloggen: ${invite.site} , vul dit e-mailadres in.`;
+  } else {
+    const viaApp = role !== "leerling" ? `<p>In de Android-app: vul deze code in: <b style="font-size:20px;letter-spacing:2px">${code}</b></p>` : "";
+    subject = "Inloggen bij Zweef Voortgang";
+    html = `<p>Hallo ${esc(name)},</p>
 <p>Klik op de knop om in te loggen bij <b>Zweef Voortgang</b>. De link werkt één keer en is 30 minuten geldig.</p>
-<p><a href="${link}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Inloggen</a></p>
+${btn}
 ${viaApp}
 <p style="color:#666;font-size:13px">Heb je dit niet aangevraagd? Dan mag je deze mail negeren.</p>`;
-  const text = `Hallo ${name},\n\nInloggen bij Zweef Voortgang (één keer bruikbaar, 30 minuten geldig):\n${link}\n${role !== "leerling" ? `\nCode voor de Android-app: ${code}\n` : ""}\nHeb je dit niet aangevraagd? Negeer deze mail dan.`;
+    text = `Hallo ${name},\n\nInloggen bij Zweef Voortgang (één keer bruikbaar, 30 minuten geldig):\n${link}\n${role !== "leerling" ? `\nCode voor de Android-app: ${code}\n` : ""}\nHeb je dit niet aangevraagd? Negeer deze mail dan.`;
+  }
 
   if (!env.BREVO_API_KEY) {
-    if (env.DEV_LOG_LINKS === "1") console.log(`[DEV] login voor ${email}: ${link} code ${code}`);
-    return;
+    if (env.DEV_LOG_LINKS === "1") console.log(`[DEV] ${invite ? "uitnodiging" : "login"} voor ${email}: ${link} code ${code}`);
+    return env.DEV_LOG_LINKS === "1";
   }
   const r = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
@@ -208,13 +226,14 @@ ${viaApp}
     body: JSON.stringify({
       sender: { email: env.SENDER_EMAIL, name: "Zweef Voortgang" },
       to: [{ email, name }],
-      subject: "Inloggen bij Zweef Voortgang",
+      subject,
       htmlContent: html, textContent: text,
     }),
   });
   const answer = (await r.text()).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "<adres>");
   if (!r.ok) console.error("Brevo-fout", r.status, answer);
   else console.log("Brevo nam de mail aan", r.status, answer);
+  return r.ok;
 }
 
 // ---------- gegevens (proxy naar gliding.app, gefilterd per rol) ----------
@@ -319,6 +338,22 @@ async function admin(req, env, url) {
     const ver = +(await env.KV.get("ver:" + uid) || 0) + 1;
     await env.KV.put("ver:" + uid, String(ver));
     return json({ ok: true });
+  }
+  if (p === "/admin/invite") {
+    // uitnodiging met een inloglink die 7 dagen geldig is
+    const emails = (Array.isArray(b.emails) ? b.emails : []).slice(0, 100).map(normEmail);
+    let sent = 0; const errors = [];
+    for (const email of emails) {
+      const person = await env.KV.get("person:" + email, "json");
+      if (!person) { errors.push("onbekend adres"); continue; }
+      const token = randomToken();
+      await env.KV.put("login:" + await sha(token), JSON.stringify({ ...person, email }), { expirationTtl: INVITE_TTL });
+      const ok = await sendLoginMail(env, email, person.name, `${url.origin}/auth/verify?t=${token}`, "", person.role, { from: s.name, site: url.origin });
+      if (!ok) { errors.push(`mail naar ${person.name} niet verstuurd`); continue; }
+      await env.KV.put("person:" + email, JSON.stringify(person), { metadata: { ...person, invited: new Date().toISOString().slice(0, 10) } });
+      sent++;
+    }
+    return json({ ok: true, sent, errors });
   }
   if (p === "/admin/import") {
     const rows = Array.isArray(b.rows) ? b.rows.slice(0, 500) : [];
