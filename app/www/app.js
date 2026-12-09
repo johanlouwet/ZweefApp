@@ -101,13 +101,16 @@ async function loadAll(progress) {
     if (!students.has(t.user_id)) students.set(t.user_id, { id: t.user_id, name: t.user_name, trainings: [] });
     students.get(t.user_id).trainings.push({ cluster: t.cluster_id, status: t.status, started: t.started_date });
   }
+  if (!isStaff() && !students.has(ME.uid)) students.set(ME.uid, { id: ME.uid, name: ME.name, trainings: [], member: true });
 
   // vluchten
-  const flights = {}, methods = {};
+  const flights = {}, methods = {}, pilotNames = {};
   for (const f of [...fl1, ...fl0]) {
     if (f.is_deleted) continue;
+    if (f.gezagvoerder_id && f.gezagvoerder_naam) pilotNames[f.gezagvoerder_id] ??= f.gezagvoerder_naam.trim();
+    if (f.tweede_inzittende_id && f.tweede_inzittende_naam) pilotNames[f.tweede_inzittende_id] ??= f.tweede_inzittende_naam.trim();
     for (const uid of new Set([f.gezagvoerder_id, f.tweede_inzittende_id])) {
-      if (!students.has(uid)) continue;
+      if (!uid) continue;
       const d = ((flights[uid] ??= {})[f.datum] ??= { n: 0, min: 0 });
       d.n++; d.min += f.vluchtduur || 0;
       (methods[uid] ??= new Set()).add(f.start_methode);
@@ -142,8 +145,30 @@ async function loadAll(progress) {
   });
   const instructors = Object.entries(instr).map(([id, name]) => ({ id: +id, name })).sort((a, b) => a.name.localeCompare(b.name));
 
-  return { fetched: new Date().toISOString(), owner: ME.uid, clusters, instructors, videos,
+  // leden: iedereen die de laatste twee jaar vloog en geen opleiding volgt (pagina wordt pas bij openen geladen)
+  const members = !isStaff() ? [] : Object.entries(pilotNames)
+    .filter(([uid]) => !students.has(+uid))
+    .map(([uid, name]) => ({ id: +uid, name, flights: flights[uid] || {}, methods: [...(methods[uid] || [])] }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return { fetched: new Date().toISOString(), owner: ME.uid, clusters, instructors, videos, members,
            students: [...students.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+}
+
+// een lid openen: scores ophalen en als leerling (member: true) toevoegen, zodat alle schermen werken
+async function loadMember(id) {
+  const m = (DATA.members || []).find(x => x.id === id);
+  if (!m) return null;
+  const raw = await api(`competencies/user.json?user_id=${id}`);
+  const s = { id, name: m.name, trainings: [], member: true, flights: m.flights, methods: m.methods };
+  s.scores = raw.filter(r => r.competency_id in compInfo).map(r => ({
+    c: r.competency_id, s: r.score, d: r.date_assigned, i: r.instructor_name || "", r: r.remark || "",
+  }));
+  const dates = s.scores.map(x => x.d).filter(Boolean).sort();
+  s.lastChange = dates[dates.length - 1] || null;
+  s.proposal = propose(s, DATA.clusters, new Set(s.methods));
+  DATA.students.push(s);
+  return s;
 }
 
 // ---------- voorstel volgende les ----------
@@ -296,7 +321,8 @@ function viewList() {
   }
   $("#title").textContent = "Voortgang leerlingen";
   const q = ui.q.toLowerCase();
-  const arr = DATA.students.filter(s => s.name.toLowerCase().includes(q));
+  const arr = DATA.students.filter(s => !s.member && s.name.toLowerCase().includes(q));
+  const mem = q.length < 2 ? [] : (DATA.members || []).filter(m => m.name.toLowerCase().includes(q));
   arr.sort(ui.sort === "name" ? (a, b) => a.name.localeCompare(b.name)
     : (a, b) => (b.lastChange || "").localeCompare(a.lastChange || "") || a.name.localeCompare(b.name));
   const items = arr.map(s => {
@@ -308,12 +334,18 @@ function viewList() {
       <div class="m">${fmtShort(s.lastChange)}<br>${s.scores.length} scores</div></div>`;
   }).join("");
   $("#view").innerHTML = `
-    <input class="search" id="q" placeholder="Zoek leerling…" value="${esc(ui.q)}" autocomplete="off">
+    <input class="search" id="q" placeholder="Zoek leerling of lid…" value="${esc(ui.q)}" autocomplete="off">
     <div class="sortrow">Sorteer:
       <button class="pill ${ui.sort === "recent" ? "on" : ""}" data-sort="recent">recentste wijziging</button>
       <button class="pill ${ui.sort === "name" ? "on" : ""}" data-sort="name">naam</button></div>
-    <div class="list">${items || `<div class="none">Geen resultaten</div>`}</div>
-    <p class="muted small">${DATA.students.length} leerlingen · bijgewerkt ${new Date(DATA.fetched).toLocaleString("nl-BE", { dateStyle: "short", timeStyle: "short" })}</p>`;
+    <div class="list">${items || (mem.length ? "" : `<div class="none">Geen resultaten</div>`)}</div>
+    ${mem.length ? `<h4 class="lh">Leden</h4><div class="list">${mem.slice(0, 30).map(m => {
+      const days = Object.keys(m.flights).sort();
+      return `<div class="stu" data-id="${m.id}"><div class="av lid">${esc(initials(m.name))}</div>
+        <div class="grow"><div class="n">${esc(m.name)}</div><div class="next">lid · geen opleiding ingeschreven</div></div>
+        <div class="m">${fmtShort(days[days.length - 1])}<br>${days.length} vliegdagen</div></div>`;
+    }).join("")}</div>${mem.length > 30 ? `<p class="muted small">+${mem.length - 30} meer, typ verder…</p>` : ""}` : ""}
+    <p class="muted small">${DATA.students.filter(s => !s.member).length} leerlingen · zoek ook op naam van een lid · bijgewerkt ${new Date(DATA.fetched).toLocaleString("nl-BE", { dateStyle: "short", timeStyle: "short" })}</p>`;
   const qi = $("#q");
   qi.oninput = e => { ui.q = e.target.value; const pos = qi.selectionStart; viewList(); const n = $("#q"); n.focus(); n.setSelectionRange(pos, pos); };
   document.querySelectorAll("[data-sort]").forEach(b => b.onclick = () => { ui.sort = b.dataset.sort; store.set("sort", ui.sort); viewList(); });
@@ -348,6 +380,12 @@ function proposalHTML(s) {
 
 function viewStudent(id) {
   const s = DATA.students.find(x => x.id === id);
+  if (!s && isStaff() && (DATA.members || []).some(m => m.id === id)) {
+    $("#view").innerHTML = `<div class="spin"></div>`;
+    loadMember(id).then(() => { if (location.hash.startsWith("#/leerling/" + id)) viewStudent(id); })
+      .catch(e => { $("#view").innerHTML = `<div class="card none">${esc(e.message)}</div>`; });
+    return;
+  }
   if (!s || (!isStaff() && id !== ME.uid)) { location.hash = "#/"; return; }
   $("#title").textContent = staffView() ? s.name : "Mijn voortgang";
   const edit = staffView();
@@ -529,7 +567,7 @@ async function viewAdmin() {
   const byUid = {};
   people.forEach(p => { (byUid[p.uid] ??= []).push(p); });
   const known = new Map();
-  (DATA?.students || []).forEach(s => known.set(s.id, { uid: s.id, name: s.name, role: "leerling" }));
+  (DATA?.students || []).filter(s => !s.member).forEach(s => known.set(s.id, { uid: s.id, name: s.name, role: "leerling" }));
   (DATA?.instructors || []).forEach(i => known.set(i.id, { uid: i.id, name: i.name.replace(/\s+BE\.\S+$/, ""), role: "instructeur" }));
   people.forEach(p => { if (!known.has(p.uid)) known.set(p.uid, { uid: p.uid, name: p.name, role: p.role }); });
   const rows = [...known.values()].sort((a, b) => (a.role === b.role ? 0 : a.role === "leerling" ? 1 : -1) || a.name.localeCompare(b.name));
